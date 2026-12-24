@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#14161a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon192.png">
+<link rel="apple-touch-icon" href="/icon192.png">
+<title>Heimkino</title>
+<style>
+:root{--bg:#14161a;--knopf:#23272f;--knopf2:#2c313b;--rand:#343a45;--text:#e6e8eb;--leise:#8b919c;--akzent:#4f8cff;--gut:#3ccf7a;--warn:#f0b43c;--schlecht:#ef5a5a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:15px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation;overscroll-behavior:none}
+main{max-width:420px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+.kopf{display:flex;align-items:flex-start;gap:10px}
+.status{flex:1;display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--leise);padding-top:2px}
+.status b{color:var(--text);font-weight:500}
+.punkt{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--leise);vertical-align:1px}
+.punkt.gut{background:var(--gut)}.punkt.warn{background:var(--warn)}.punkt.schlecht{background:var(--schlecht)}
+button{font:inherit;color:var(--text);background:var(--knopf);border:1px solid var(--rand);border-radius:14px;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;flex-direction:column;gap:3px;min-height:56px;padding:6px;touch-action:none}
+button.an{background:var(--knopf2);border-color:var(--akzent);transform:scale(.96)}
+button svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+button small{font-size:12px;color:var(--leise)}
+.power{width:56px;height:56px;border-radius:50%;color:var(--schlecht)}
+.raster{display:flex;flex-direction:column;gap:10px}
+.zeile{display:grid;gap:10px}
+.raster button{min-height:0;font-size:13px;line-height:1.15;text-align:center;overflow-wrap:anywhere;padding:6px 4px}
+.raster button.ok{font-weight:600;font-size:17px;background:var(--knopf2)}
+.raster button.fehlt{color:var(--schlecht);border-style:dashed}
+.raster .kopf2{font-size:12px;color:var(--leise);padding:2px 2px 0}
+.leer{color:var(--leise);font-size:13px;text-align:center;padding:10px}
+.leer a{color:var(--akzent)}
+</style>
+</head>
+<body>
+<main>
+  <div class="kopf">
+    <div class="status" id="status">
+      <div id="s_verb" style="color:var(--warn)">verbinde …</div>
+      <div><span class="punkt" id="p_pc"></span><b id="s_pc">PC ?</b></div>
+      <div id="s_tv">TV ?</div>
+      <div id="s_denon">Denon ?</div>
+    </div>
+    <button class="power" data-code="c0030" aria-label="Power">
+      <svg viewBox="0 0 24 24"><path d="M7 6a7.75 7.75 0 1 0 10 0"/><path d="M12 4v8"/></svg>
+    </button>
+  </div>
+
+  <div class="raster" id="raster"></div>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+let ws=null, offen=false;
+
+/* --- Verbindung (WebSocket): "d code" = gedrueckt, "h code" = noch gehalten, "u code" = losgelassen --- */
+function verbinden(){
+  ws=new WebSocket('ws://'+location.host+'/ws');
+  ws.onopen=()=>{offen=true;$('s_verb').hidden=true};
+  ws.onclose=()=>{offen=false;$('s_verb').hidden=false;$('s_verb').textContent='keine Verbindung zum ESP – verbinde neu …';setTimeout(verbinden,1500)};
+  ws.onerror=()=>ws.close();
+}
+const senden=t=>{if(offen)ws.send(t)};
+
+/* --- Knoepfe: druecken, halten (fuer langen Druck / Lauter halten), loslassen --- */
+function knopf(b){
+  let halten=null;
+  const los=()=>{if(!halten)return;clearInterval(halten);halten=null;b.classList.remove('an');senden('u '+b.dataset.code)};
+  b.addEventListener('pointerdown',e=>{
+    e.preventDefault();if(halten)return;
+    /* Touch haelt den Finger von selbst fest; nur die Maus braucht das (sonst fehlt das Loslassen) */
+    if(e.pointerType==='mouse')b.setPointerCapture(e.pointerId);
+    b.classList.add('an');
+    if(navigator.vibrate)navigator.vibrate(12);
+    senden('d '+b.dataset.code);
+    halten=setInterval(()=>senden('h '+b.dataset.code),400);
+  });
+  ['pointerup','pointercancel'].forEach(ev=>b.addEventListener(ev,los));
+  b.addEventListener('lostpointercapture',e=>{if(e.pointerType==='mouse')los()});
+  b.addEventListener('contextmenu',e=>e.preventDefault());
+}
+document.querySelectorAll('button[data-code]').forEach(knopf);
+
+/* Symbole: "@name" als Aufschrift, z.B. "Home:@home" oder "Home:@home Start" (mit Text) */
+const ICONS={
+  hoch:'<path d="M6 15l6-6 6 6"/>',runter:'<path d="M6 9l6 6 6-6"/>',links:'<path d="M15 6l-6 6 6 6"/>',rechts:'<path d="M9 6l6 6-6 6"/>',
+  zurueck:'<path d="M9 14l-4-4 4-4"/><path d="M5 10h11a4 4 0 1 1 0 8h-1"/>',
+  home:'<path d="M5 12l-2 0 9-9 9 9-2 0"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
+  menue:'<path d="M4 6h16M4 12h16M4 18h16"/>',power:'<path d="M7 6a7.75 7.75 0 1 0 10 0"/><path d="M12 4v8"/>',
+  lauter:'<path d="M15 8a5 5 0 0 1 0 8"/><path d="M17.7 5a9 9 0 0 1 0 14"/><path d="M6 15h-2a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h2l3.5-4.5a.8.8 0 0 1 1.5.5v14a.8.8 0 0 1-1.5.5l-3.5-4.5"/>',
+  leiser:'<path d="M15 8a5 5 0 0 1 0 8"/><path d="M6 15h-2a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h2l3.5-4.5a.8.8 0 0 1 1.5.5v14a.8.8 0 0 1-1.5.5l-3.5-4.5"/>',
+  stumm:'<path d="M6 15h-2a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h2l3.5-4.5a.8.8 0 0 1 1.5.5v14a.8.8 0 0 1-1.5.5l-3.5-4.5"/><path d="M16 10l4 4m0-4l-4 4"/>',
+  play:'<path d="M7 4v16l13-8z"/>',pause:'<path d="M6 5h4v14h-4zM14 5h4v14h-4z"/>',
+  vor:'<path d="M4 5v14l8-7z"/><path d="M12 5v14l8-7z"/>',rueck:'<path d="M20 5v14l-8-7z"/><path d="M12 5v14l-8-7z"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',
+  tv:'<path d="M3 7h18v12H3z"/><path d="M16 3l-4 4-4-4"/>',spiel:'<path d="M2 6m0 4a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v4a4 4 0 0 1-4 4h-12a4 4 0 0 1-4-4z"/><path d="M6 12h4m-2-2v4"/><path d="M15 11v.01M18 13v.01"/>',
+  musik:'<path d="M3 17a3 3 0 1 0 6 0a3 3 0 0 0-6 0"/><path d="M13 17a3 3 0 1 0 6 0a3 3 0 0 0-6 0"/><path d="M9 17v-13h10v13"/><path d="M9 8h10"/>',
+  film:'<path d="M4 4h16v16H4z"/><path d="M8 4v16M16 4v16M4 8h4M4 16h4M4 12h16M16 8h4M16 16h4"/>',
+  suche:'<path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0-14 0"/><path d="M21 21l-6-6"/>',
+  stern:'<path d="M12 17.75l-6.17 3.24 1.18-6.87-5-4.86 6.9-1 3.09-6.26 3.09 6.26 6.9 1-5 4.86 1.18 6.87z"/>',
+  eingang:'<path d="M14 8v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2v-2"/><path d="M20 12h-13l3-3m0 6l-3-3"/>',
+  mikro:'<path d="M9 2m0 3a3 3 0 0 1 3-3h0a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3h0a3 3 0 0 1-3-3z"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M8 21h8M12 17v4"/>',
+};
+/* Ohne eigene Aufschrift bekommen die bekannten Tasten automatisch ein Symbol */
+const AUTO={c0042:'@hoch',c0043:'@runter',c0044:'@links',c0045:'@rechts',c0224:'@zurueck Zurück',c0223:'@home Home',c0040:'@menue Menü'};
+function beschriften(b,text){
+  const m=text.match(/^@(\S+)\s*(.*)$/);
+  if(m&&ICONS[m[1].toLowerCase()]){
+    b.innerHTML=`<svg viewBox="0 0 24 24">${ICONS[m[1].toLowerCase()]}</svg>`+(m[2]?'<small></small>':'');
+    if(m[2])b.lastChild.textContent=m[2];
+    b.setAttribute('aria-label',m[2]||m[1]);
+  }else b.textContent=text;
+}
+
+/* Layout aus der Weboberflaeche (Reiter "Fernbedienung"), eine Zeile je Leiste:
+ *   Hoehe; Taste; Taste; ...     Taste = Name oder Code aus der Tastentabelle,
+ *   "Taste:Beschriftung" = andere Aufschrift, "-" = Luecke, "# ..." = Kommentar,
+ *   "= Text" als ganze Zeile = kleine Ueberschrift */
+function rasterBauen(text,tasten){
+  const r=$('raster');r.innerHTML='';
+  /* Taste suchen: Code, dann Name aus der Tastentabelle, dann Name der Steam-Aktion */
+  const klein=x=>(x||'').toLowerCase();
+  const finde=x=>{x=klein(x);return tasten.find(t=>klein(t.code)==x)||tasten.find(t=>klein(t.name)==x)
+    ||tasten.find(t=>t.kurz&&t.kurz.art=='pc'&&klein(t.kurz.name)==x)};
+  for(let zeile of (text||'').split('\n')){
+    zeile=zeile.trim();
+    if(!zeile||zeile.startsWith('#'))continue;
+    if(zeile.startsWith('=')){const h=document.createElement('div');h.className='kopf2';h.textContent=zeile.slice(1).trim();r.appendChild(h);continue}
+    const teile=zeile.split(/[;,]/).map(x=>x.trim());
+    /* erstes Feld = Hoehe; leer = Standard (64). Steht dort ein Name, gibt es keine Hoehe. */
+    let hoehe=64;
+    if(teile[0]===''||/^\d+$/.test(teile[0])){hoehe=teile[0]===''?64:+teile[0];teile.shift()}
+    while(teile.length&&teile[teile.length-1]==='')teile.pop();   /* ";" am Ende */
+    if(!teile.length){    /* nur eine Hoehe: Abstandshalter */
+      const a=document.createElement('div');a.style.height=Math.max(0,Math.min(200,hoehe))+'px';a.style.margin='-5px 0';
+      r.appendChild(a);continue;
+    }
+    hoehe=Math.max(30,Math.min(200,hoehe));
+    const z=document.createElement('div');z.className='zeile';
+    z.style.gridTemplateColumns=`repeat(${teile.length},1fr)`;z.style.height=hoehe+'px';
+    for(const eintrag of teile){
+      if(eintrag==='-'||eintrag===''){z.appendChild(document.createElement('span'));continue}
+      const [name,aufschrift]=eintrag.split(':').map(x=>x.trim());
+      const t=finde(name),b=document.createElement('button');
+      if(t){
+        b.dataset.code=t.code;knopf(b);
+        beschriften(b,aufschrift||AUTO[t.code]||t.name||t.code);
+        if(t.code=='c0041'&&!aufschrift)b.classList.add('ok');
+      }
+      else{b.className='fehlt';b.textContent='? '+name;b.title='nicht in der Tastentabelle'}
+      z.appendChild(b);
+    }
+    r.appendChild(z);
+  }
+  if(!r.children.length)r.innerHTML='<div class="leer">Weitere Tasten: in der <a href="/">Weboberfläche</a> im Reiter „Fernbedienung“ festlegen.</div>';
+}
+async function rasterLaden(){
+  try{
+    const k=await (await fetch('/api/konfig')).json();
+    if(!vorschau)rasterBauen(k.fb_layout,k.tasten||[]);
+  }catch(e){setTimeout(rasterLaden,3000)}
+}
+/* Vorschau aus der Weboberflaeche: Layout per postMessage, ohne zu speichern */
+let vorschau=false;
+window.addEventListener('message',e=>{if(e.data&&e.data.fbLayout!==undefined){vorschau=true;rasterBauen(e.data.fbLayout,e.data.tasten||[])}});
+
+/* --- Statusleiste --- */
+async function status(){
+  try{
+    const s=await (await fetch('/api/status')).json();
+    const pc=s.usb.includes('schlaeft')?['warn','PC schläft']:s.usb=='verbunden'?['gut','PC wach']:['schlecht','PC aus'];
+    $('p_pc').className='punkt '+pc[0];$('s_pc').textContent=pc[1];
+    const tv={on:'an',standby:'Standby',off:'aus','?':'?'}[s.tv.status]||s.tv.status;
+    $('s_tv').innerHTML=`<span class="punkt ${s.tv.status=='on'?'gut':''}"></span>TV ${tv}`;
+    const d=s.denon;
+    $('s_denon').innerHTML=!d.verbunden?'<span class="punkt schlecht"></span>Denon nicht verbunden':
+      `<span class="punkt ${d.power=='ON'?'gut':''}"></span>Denon ${d.power=='ON'?(d.eingang||'?')+' · '+(d.stumm?'stumm':(d.lautstaerke||'?')):'Standby'}`;
+  }catch(e){}
+}
+
+verbinden();rasterLaden();status();
+setInterval(()=>{if(!document.hidden)status()},2000);
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)return;
+  status();
+  if(!offen&&ws&&ws.readyState>1)verbinden();
+});
+</script>
+</body>
+</html>

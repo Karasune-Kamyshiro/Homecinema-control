@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Heimkino ESP</title>
+<style>
+:root{--bg:#14161a;--karte:#1d2026;--rand:#2c3038;--text:#e6e8eb;--leise:#8b919c;--akzent:#4f8cff;--gut:#3ccf7a;--warn:#f0b43c;--schlecht:#ef5a5a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;align-items:center;gap:16px;padding:14px 20px;border-bottom:1px solid var(--rand);flex-wrap:wrap}
+header h1{font-size:18px;margin:0;font-weight:600}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button{background:none;border:0;color:var(--leise);padding:7px 12px;border-radius:6px;cursor:pointer;font:inherit}
+nav button.an{background:var(--karte);color:var(--text)}
+main{max-width:1260px;margin:0 auto;padding:20px}
+section{display:none}section.an{display:block}
+.karten{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.karte{background:var(--karte);border:1px solid var(--rand);border-radius:10px;padding:14px 16px}
+.karte h3{margin:0 0 6px;font-size:13px;font-weight:500;color:var(--leise);text-transform:uppercase;letter-spacing:.04em}
+.wert{font-size:15px}
+.punkt{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;background:var(--leise)}
+.punkt.gut{background:var(--gut)}.punkt.warn{background:var(--warn)}.punkt.schlecht{background:var(--schlecht)}
+.knoepfe{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+button.k{background:#2a2f38;border:1px solid var(--rand);color:var(--text);padding:6px 11px;border-radius:6px;cursor:pointer;font:inherit;font-size:14px}
+button.k:hover{border-color:#454b56}
+button.haupt{background:var(--akzent);border-color:var(--akzent);color:#fff}
+button.gefahr{color:var(--schlecht)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--rand);vertical-align:middle}
+th{font-weight:500;color:var(--leise);font-size:13px}
+tr.blink td{background:#24324d;transition:background .2s}
+input,select{background:#121418;border:1px solid var(--rand);color:var(--text);border-radius:6px;padding:5px 7px;font:inherit;font-size:14px}
+input[type=checkbox]{width:17px;height:17px}
+td input.code{width:72px;font-family:ui-monospace,monospace}
+td input.name{width:110px}
+.aktion{display:flex;gap:4px;align-items:center;flex-wrap:nowrap;white-space:nowrap}
+.aktion .extra{display:inline-flex;gap:4px;align-items:center}
+.aktion>select{width:166px}
+.aktion .extra select{width:142px}
+td.kurz{min-width:330px}
+td.lang .zeile{display:flex;gap:4px;align-items:center}
+input.langms{width:72px}
+.aktion input[data-f=befehl]{width:120px;font-family:ui-monospace,monospace}
+.aktion label{display:inline-flex;align-items:center;gap:4px;color:var(--leise);font-size:13px;cursor:pointer}
+.aktion input[type=checkbox]{width:15px;height:15px;margin:0}
+td.knopf{white-space:nowrap;text-align:right}
+button.klein{padding:3px 7px;font-size:14px;line-height:1.3}
+button.aufnahme.laeuft{background:var(--schlecht);border-color:var(--schlecht);color:#fff;animation:puls 1s infinite}
+@keyframes puls{50%{opacity:.45}}
+.hilfe{position:relative;display:inline-block}
+.hilfe>button{width:24px;height:24px;border-radius:50%;padding:0;font-size:13px}
+.hilfe .text{display:none;position:fixed;z-index:10;width:420px;white-space:normal;background:#262a32;border:1px solid #454b56;border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.5;box-shadow:0 6px 20px #0008}
+.hilfe:hover .text,.hilfe.offen .text{display:block}
+.hilfe code{background:#14161a;padding:0 4px;border-radius:3px}
+input[type=file]{max-width:100%;min-width:0;width:100%}
+.datei{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.datei button{align-self:flex-start}
+label.feld{display:block;margin:10px 0 3px;color:var(--leise);font-size:13px}
+.felder input{width:100%;max-width:340px}
+.hinweis{color:var(--leise);font-size:13px}
+#log{background:#0d0f12;border:1px solid var(--rand);border-radius:8px;padding:10px;height:60vh;overflow:auto;font:12.5px/1.5 ui-monospace,monospace;white-space:pre-wrap}
+#meldung{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#2a2f38;border:1px solid var(--rand);padding:9px 16px;border-radius:8px;display:none}
+.leiste{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.lernen{color:var(--warn)}
+.fbl{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.tliste2{width:230px;max-height:780px;overflow:auto;scrollbar-color:#3a3f4a transparent}
+#fb_tasten button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--rand);color:var(--text);font:inherit;font-size:14px;padding:6px 4px;cursor:pointer}
+#fb_tasten button:hover{background:#262a32}
+#fb_tasten small{display:block;color:var(--leise);font-size:12px}
+#fb_text{width:100%;min-height:300px;font:13px/1.5 ui-monospace,monospace;background:#121418;color:var(--text);border:1px solid var(--rand);border-radius:8px;padding:10px;resize:vertical}
+#fb_vorschau{width:380px;height:780px;border:1px solid var(--rand);border-radius:18px;background:#14161a}
+</style>
+</head>
+<body>
+<header>
+  <h1>Heimkino ESP</h1>
+  <nav>
+    <button data-s="status" class="an">Status</button>
+    <button data-s="tasten">Tasten</button>
+    <button data-s="einst">Einstellungen</button>
+    <button data-s="fbl">Fernbedienung</button>
+    <button data-s="log">Log</button>
+    <button data-s="system">System</button>
+  </nav>
+</header>
+<main>
+
+<section id="status" class="an">
+  <div class="karten">
+    <div class="karte"><h3>Virtuelle Fernbedienung</h3><div class="wert"><a href="/fb" style="color:var(--akzent)">heimkino.local/fb</a></div>
+      <div class="hinweis">Auf dem Handy öffnen und über das Browser-Menü „Zum Startbildschirm hinzufügen“.</div></div>
+    <div class="karte"><h3>PC (USB)</h3><div class="wert" id="s_usb">…</div></div>
+    <div class="karte"><h3>Fernbedienung</h3><div class="wert" id="s_ble">…</div>
+      <div class="knoepfe"><button class="k" onclick="ble('koppeln')">Koppeln</button></div></div>
+    <div class="karte"><h3>Denon</h3><div class="wert" id="s_denon">…</div>
+      <div class="knoepfe">
+        <button class="k" onclick="tue({art:'denon',befehl:'PWON'})">An</button>
+        <button class="k" onclick="tue({art:'denon',befehl:'PWSTANDBY'})">Standby</button>
+        <button class="k" onclick="tue({art:'denon',befehl:'MVDOWN'})">−</button>
+        <button class="k" onclick="tue({art:'denon',befehl:'MVUP'})">+</button>
+        <button class="k" onclick="tue({art:'denon_stumm'})">Stumm</button>
+        <button class="k" onclick="tue({art:'denon_eingang',richtung:1})">Eingang ›</button>
+      </div></div>
+    <div class="karte"><h3>TV</h3><div class="wert" id="s_tv">…</div>
+      <div class="knoepfe">
+        <button class="k" onclick="tv('an')">An</button>
+        <button class="k" onclick="tv('aus')">Aus</button>
+        <button class="k" onclick="tv('status')">Status</button>
+      </div></div>
+    <div class="karte"><h3>WLAN</h3><div class="wert" id="s_wlan">…</div></div>
+    <div class="karte"><h3>Firmware</h3><div class="wert" id="s_fw">…</div></div>
+  </div>
+</section>
+
+<section id="tasten">
+  <div class="leiste">
+    <div class="hinweis">Taste auf der Fernbedienung drücken: die Zeile leuchtet auf, unbekannte Tasten erscheinen unten als neue Zeile.<br>
+    „weckt“ = darf den PC aus dem Schlaf holen. Die Knöpfe der <a href="/fb" style="color:var(--akzent)">virtuellen Fernbedienung</a> legst du im Reiter „Fernbedienung“ fest. Denon- und TV-Aktionen gehen auch, während der PC schläft.</div>
+    <div class="knoepfe"><button class="k" onclick="zeileNeu('')">+ Taste</button><button class="k haupt" onclick="speichern()">Speichern</button></div>
+  </div>
+  <div class="karte" style="padding:6px 8px;overflow-x:auto">
+  <table>
+    <thead><tr><th>Code</th><th>Name</th><th>weckt</th><th>kurz drücken</th><th>lang drücken</th><th></th></tr></thead>
+    <tbody id="tliste"></tbody>
+  </table>
+  </div>
+  <p class="hinweis">Steam-Aktion = Name aus AKTIONEN in heimkino.py. Bei „an PC weitergeben“ mit ⏺ aufnehmen: danach eine Taste auf der PC-Tastatur drücken.</p>
+  <datalist id="denonListe">
+    <option value="MVUP">Lauter</option><option value="MVDOWN">Leiser</option>
+    <option value="MV40">Lautstärke auf 40</option>
+    <option value="MUON">Stumm an</option><option value="MUOFF">Stumm aus</option>
+    <option value="PWON">Einschalten</option><option value="PWSTANDBY">Standby</option>
+    <option value="SIGAME">Eingang Game</option><option value="SIAUX1">Eingang AUX1</option>
+    <option value="SITV">Eingang TV Audio</option><option value="SIBD">Eingang Blu-ray</option>
+    <option value="SIMPLAY">Eingang Media Player</option><option value="SIBT">Eingang Bluetooth</option>
+    <option value="SINET">Eingang HEOS/Netzwerk</option>
+    <option value="MSSTEREO">Klang: Stereo</option><option value="MSDIRECT">Klang: Direct</option>
+    <option value="MSPURE DIRECT">Klang: Pure Direct</option><option value="MSAUTO">Klang: Auto</option>
+    <option value="MSMOVIE">Klang: Film</option><option value="MSMUSIC">Klang: Musik</option>
+    <option value="MSGAME">Klang: Spiel</option>
+    <option value="PSDIL ON">Dialog-Verstärker an</option><option value="PSDIL OFF">Dialog-Verstärker aus</option>
+    <option value="PSDYNVOL MED">Dynamic Volume mittel</option><option value="PSDYNVOL OFF">Dynamic Volume aus</option>
+    <option value="PSSWL UP">Subwoofer lauter</option><option value="PSSWL DOWN">Subwoofer leiser</option>
+    <option value="Z2ON">Zone 2 an</option><option value="Z2OFF">Zone 2 aus</option>
+  </datalist>
+</section>
+
+<section id="einst">
+  <div class="karten felder">
+    <div class="karte"><h3>WLAN</h3>
+      <label class="feld">Netzwerkname</label><input id="e_ssid">
+      <label class="feld">Passwort</label><input id="e_pass" type="password">
+    </div>
+    <div class="karte"><h3>TV (Samsung)</h3>
+      <label class="feld">IP-Adresse</label><input id="e_tvip">
+      <label class="feld">MAC-Adresse (für Einschalten per WLAN)</label><input id="e_tvmac">
+      <div class="knoepfe"><button class="k" onclick="tv('koppeln')">Mit TV koppeln</button></div>
+      <div class="hinweis" style="margin-top:6px">Danach am TV „Zulassen“ wählen.</div>
+    </div>
+    <div class="karte"><h3>Denon</h3>
+      <label class="feld">IP-Adresse</label><input id="e_dip">
+      <label class="feld">Eingänge zum Durchschalten (mit Komma)</label><input id="e_dein">
+      <label class="feld">Wiederholen beim Halten alle … ms</label><input id="e_dint" type="number">
+    </div>
+    <div class="karte"><h3>Bedienung</h3>
+      <label class="feld">Langer Druck ab … ms (Standard, pro Taste in der Tastentabelle änderbar)</label><input id="e_lang" type="number">
+      <label class="feld">Pause zwischen Wiederholungen der Fernbedienung (ms)</label><input id="e_wied" type="number">
+      <div class="hinweis">Für langen Druck: manche Tasten melden beim Halten „drücken, loslassen, drücken …“. Kürzere Lücken zählen als gehalten. 0 = aus (die UR02 braucht das nicht).</div>
+      <label class="feld">Maus-Tempo (Faktor)</label><input id="e_maus" type="number" step="0.1">
+      <label class="feld">Tasten ohne Eintrag</label>
+      <select id="e_unb"><option value="weiterleiten">an den PC weitergeben</option><option value="ignorieren">ignorieren</option></select>
+      <label class="feld">Steam-Aktionen (Namen aus heimkino.py, mit Komma)</label><input id="e_pca">
+    </div>
+  </div>
+  <div class="knoepfe" style="margin-top:14px"><button class="k haupt" onclick="speichern()">Speichern</button></div>
+</section>
+
+<section id="fbl">
+  <div class="fbl">
+    <div class="karte tliste2"><h3>Tasten</h3>
+      <div class="hinweis" style="margin-bottom:6px">Antippen = an der Schreibmarke einfügen</div>
+      <div id="fb_tasten"></div>
+    </div>
+    <div class="karte" style="flex:1;min-width:300px">
+      <h3>Layout der virtuellen Fernbedienung</h3>
+      <div class="hinweis" style="margin-bottom:8px">Statusleiste und Power sind fest, alles darunter kommt von hier – eine Zeile je Leiste:</div>
+      <textarea id="fb_text" spellcheck="false" oninput="fbVorschau()"></textarea>
+      <div class="hinweis" style="margin-top:8px;line-height:1.6">
+        <code>64; Leiser; Stumm; Lauter</code> – Höhe in Pixeln, dann die Tasten (Name oder Code aus „Tasten“), alle gleich breit über die ganze Zeile<br>
+        <code>Lauter:Vol +</code> – andere Aufschrift · <code>-</code> – Lücke · <code>= Apps</code> – kleine Überschrift · <code># …</code> – Kommentar<br>
+        <code>Home:@home</code> – Symbol, <code>Home:@home Start</code> – Symbol mit Text. Symbole: <span id="fb_icons"></span><br>
+        Pfeile, OK, Zurück, Home und Menü bekommen ihr Symbol automatisch.<br>
+        <code>; Sammlung</code> – ohne Höhe = 64 · <code>-; Sammlung</code> – rechtsbündig · <code>10</code> – nur eine Zahl = Abstand (0–200)<br>
+        Rot gestrichelt in der Vorschau = Name nicht gefunden. Getrennt wird mit <code>;</code> oder <code>,</code>.
+      </div>
+      <div class="knoepfe" style="margin-top:10px"><button class="k haupt" onclick="speichern()">Speichern</button><button class="k" onclick="fbNavEinfuegen()">Steuerkreuz einfügen</button><a class="hinweis" href="/fb" target="_blank" style="align-self:center;color:var(--akzent)">/fb öffnen</a></div>
+    </div>
+    <div><div class="hinweis" style="margin-bottom:6px">Vorschau (zum Ausprobieren antippen – sendet echt!)</div>
+      <iframe id="fb_vorschau" src="/fb" title="Vorschau" onload="setTimeout(fbVorschau,600)"></iframe></div>
+  </div>
+</section>
+
+<section id="log">
+  <div class="leiste"><div class="hinweis">Neueste Zeilen unten.</div>
+    <label class="hinweis"><input type="checkbox" id="funklog" onchange="ble('funklog&an='+(this.checked?1:0))"> Bluetooth-Suche mitloggen</label></div>
+  <div id="log"></div>
+</section>
+
+<section id="system">
+  <div class="karten">
+    <div class="karte"><h3>Firmware-Update</h3>
+      <div class="hinweis">Datei <code>heimkino-esp.bin</code> (nicht die „komplett“-Datei).</div>
+      <div class="datei"><input type="file" id="fw" accept=".bin"><button class="k haupt" onclick="update()">Aufspielen</button></div>
+      <div id="fwfort" class="hinweis"></div>
+    </div>
+    <div class="karte"><h3>Einstellungen sichern</h3>
+      <div class="hinweis">Die Datei enthält auch das WLAN-Passwort.</div>
+      <div class="knoepfe"><button class="k" onclick="location.href='/api/konfig?export=1'">Herunterladen</button></div>
+      <div class="datei"><input type="file" id="imp" accept=".json"><button class="k" onclick="laden()">Einspielen</button></div>
+    </div>
+    <div class="karte"><h3>Fernbedienung</h3>
+      <div class="knoepfe"><button class="k" onclick="ble('koppeln')">Neu koppeln</button><button class="k gefahr" onclick="if(confirm('Alle gekoppelten Geräte vergessen?'))ble('vergessen')">Vergessen</button></div>
+    </div>
+    <div class="karte"><h3>Neustart</h3>
+      <div class="knoepfe"><button class="k" onclick="post('/api/neustart').then(m)">ESP neu starten</button></div>
+    </div>
+  </div>
+</section>
+</main>
+<div id="meldung"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+let K=null, logNr=0, tastenNr=-1;
+const ZIELE=['enter','esc','space','backspace','tab','hoch','runter','links','rechts','bild_hoch','bild_runter','pos1','ende','entf','f1','f2','f3','f4','f5','f6','f7','f8','f9','f10','f11','f12'];
+const ARTEN=[['taste','an PC weitergeben'],['pc','Steam-Aktion'],['denon','Denon-Befehl'],['denon_stumm','Denon stumm'],['denon_eingang','Denon-Eingang'],['tv','TV'],['nichts','nichts']];
+
+function m(t){const e=$('meldung');e.textContent=typeof t=='string'?t:(t.meldung||'');e.style.display='block';clearTimeout(m.t);m.t=setTimeout(()=>e.style.display='none',2600)}
+async function post(url,body){const r=await fetch(url,{method:'POST',body:body===undefined?'':(typeof body=='string'?body:JSON.stringify(body))});return r.json()}
+const tue=a=>post('/api/aktion',a).then(m);
+function testen(knopf){  /* kurze Aktion der Zeile ausprobieren; Code fuer "wie empfangen" mitschicken */
+  const tr=knopf.closest('tr'),a=aktionLesen(tr.querySelector('.kurz .aktion'));
+  if(!a)return;a.code=tr.querySelector('input.code').value.trim().toLowerCase();tue(a);
+}
+const tv=w=>post('/api/tv?was='+w).then(()=>m('TV: '+w+' – Ergebnis im Log'));
+const ble=w=>post('/api/ble?was='+w).then(m);
+
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button,section').forEach(x=>x.classList.remove('an'));
+  b.classList.add('an');$(b.dataset.s).classList.add('an');
+  if(b.dataset.s=='log'){log().then(()=>$('log').scrollTop=1e9)}
+  if(b.dataset.s=='tasten')tastenNr=-1;   /* alte Tastendruecke nicht als neu werten */
+});
+
+function punkt(k,t){return `<span class="punkt ${k}"></span>${t}`}
+async function status(){
+  try{
+    const s=await (await fetch('/api/status')).json();
+    $('s_usb').innerHTML=punkt(s.usb.includes('schlaeft')?'warn':s.usb=='verbunden'?'gut':'schlecht',s.usb)+'<div class="hinweis">heimkino.py '+(s.pc_hoert?'hört zu':'hört nicht zu')+'</div>';
+    $('s_ble').innerHTML=punkt(s.ble.verbunden?'gut':'schlecht',s.ble.zustand)+(s.ble.batterie>0?`<div class="hinweis">Batterie ${s.ble.batterie} %</div>`:'');
+    const d=s.denon;
+    $('s_denon').innerHTML=d.verbunden?punkt(d.power=='ON'?'gut':'warn',(d.power=='ON'?'an':'Standby')+' · '+(d.eingang||'?'))+`<div class="hinweis">Lautstärke ${d.lautstaerke||'?'}${d.stumm?' · stumm':''}</div>`:punkt('schlecht','nicht verbunden');
+    $('s_tv').innerHTML=punkt(s.tv.status=='on'?'gut':'',s.tv.status=='?'?'unbekannt':s.tv.status)+'<div class="hinweis">'+(s.tv.gekoppelt?'gekoppelt':'nicht gekoppelt')+'</div>';
+    $('s_wlan').innerHTML=punkt(s.wlan.zustand.startsWith('verbunden')?'gut':'warn',s.wlan.zustand)+(s.wlan.ap?'<div class="hinweis">Einrichtungs-Netz „Heimkino-ESP“ aktiv</div>':'');
+    $('s_fw').textContent='Version '+s.version+', läuft seit '+dauer(s.laufzeit);
+  }catch(e){}
+}
+function dauer(s){const t=Math.floor(s/86400),h=Math.floor(s%86400/3600),mi=Math.floor(s%3600/60);return (t?t+' T ':'')+(h?h+' h ':'')+mi+' min'}
+
+async function log(){
+  try{
+    const r=await (await fetch('/api/log?seit='+logNr)).json();
+    if(r.zeilen.length){const e=$('log'),unten=e.scrollTop+e.clientHeight>=e.scrollHeight-20;
+      e.textContent+=r.zeilen.join('\n')+'\n';if(unten)e.scrollTop=1e9}
+    logNr=r.nr;
+  }catch(e){}
+}
+
+/* --- Tasten --- */
+function aktionHtml(a,leer){
+  a=a||{};const art=a.art||(leer?'':'taste');
+  let h='<div class="aktion"><select onchange="aktionArt(this)">'+(leer?'<option value="">–</option>':'')+
+    ARTEN.map(([v,t])=>`<option value="${v}"${v==art?' selected':''}>${t}</option>`).join('')+'</select>';
+  return h+'<span class="extra">'+extraHtml(art,a)+'</span></div>';
+}
+const DENON_HILFE=`<b>Denon-Befehle</b> (Telnet, wie im Denon-Protokoll):<br>
+<code>MVUP</code> / <code>MVDOWN</code> lauter/leiser · <code>MV45</code> auf 45 · <code>MV455</code> auf 45,5<br>
+<code>MUON</code> / <code>MUOFF</code> stumm · <code>PWON</code> / <code>PWSTANDBY</code> an/aus<br>
+<code>SI…</code> Eingang, z.B. <code>SIGAME</code>, <code>SIAUX1</code>, <code>SITV</code>, <code>SIBD</code><br>
+<code>MS…</code> Klangmodus, z.B. <code>MSSTEREO</code>, <code>MSDIRECT</code>, <code>MSMOVIE</code><br>
+<code>PS…</code> Einstellungen, z.B. <code>PSDIL ON</code>, <code>PSSWL UP</code><br>
+<b>halten</b>: wiederholt den Befehl, solange die Taste gedrückt ist (gut für MVUP/MVDOWN).<br>
+Eingänge der Reihe nach: Art „Denon-Eingang“ (Liste unter Einstellungen).`;
+function hilfeLage(h){  /* Hilfe neben dem ?, aber im Fenster (Tabelle schneidet sonst ab) */
+  const r=h.getBoundingClientRect(),t=h.querySelector('.text');
+  t.style.left=Math.max(8,Math.min(r.left-160,innerWidth-440))+'px';
+  t.style.top=(r.bottom+250>innerHeight?Math.max(8,r.top-260):r.bottom+6)+'px';
+}
+function hilfeHtml(text){return `<span class="hilfe" onmouseenter="hilfeLage(this)" onclick="hilfeLage(this);this.classList.toggle('offen')"><button class="k" type="button">?</button><span class="text">${text}</span></span>`}
+const TASTEN_NAMEN={Enter:'enter',NumpadEnter:'enter',Escape:'esc',Space:'space',Backspace:'backspace',Tab:'tab',
+  ArrowUp:'hoch',ArrowDown:'runter',ArrowLeft:'links',ArrowRight:'rechts',PageUp:'bild_hoch',PageDown:'bild_runter',
+  Home:'pos1',End:'ende',Delete:'entf'};
+function hidVon(code){  /* Browser-Tastencode -> Name oder HID-Nummer */
+  if(TASTEN_NAMEN[code])return TASTEN_NAMEN[code];
+  let m=code.match(/^F(\d+)$/);if(m&&+m[1]<=12)return 'f'+m[1];
+  m=code.match(/^Key([A-Z])$/);if(m)return '0x'+(4+m[1].charCodeAt(0)-65).toString(16).padStart(2,'0');
+  m=code.match(/^Digit(\d)$/);if(m)return '0x'+(m[1]=='0'?0x27:0x1d+ +m[1]).toString(16);
+  const rest={Minus:0x2d,Equal:0x2e,BracketLeft:0x2f,BracketRight:0x30,Backslash:0x31,Semicolon:0x33,Quote:0x34,
+    Backquote:0x35,Comma:0x36,Period:0x37,Slash:0x38,Insert:0x49,PrintScreen:0x46,Pause:0x48,ContextMenu:0x65,IntlBackslash:0x64};
+  return rest[code]!==undefined?'0x'+rest[code].toString(16):null;
+}
+function zielText(z){
+  if(!z)return 'wie empfangen';
+  const n=parseInt(z);if(isNaN(n)||!z.startsWith('0x'))return z;
+  if(n>=4&&n<=0x1d)return 'Taste '+String.fromCharCode(61+n).toUpperCase();
+  if(n>=0x1e&&n<=0x27)return 'Taste '+(n==0x27?0:n-0x1d);
+  return 'Taste '+z;
+}
+function zielOptionen(a){
+  const liste=[''].concat(ZIELE);if(a&&a.ziel&&!liste.includes(a.ziel))liste.push(a.ziel);
+  return liste.map(z=>`<option value="${z}"${z==(a.ziel||'')?' selected':''}>${zielText(z)}</option>`).join('');
+}
+let aufnahmeKnopf=null;
+function aufnehmen(knopf){
+  if(aufnahmeKnopf){aufnahmeKnopf.classList.remove('laeuft');aufnahmeKnopf.textContent='⏺';}
+  if(aufnahmeKnopf===knopf){aufnahmeKnopf=null;return}
+  aufnahmeKnopf=knopf;knopf.classList.add('laeuft');knopf.blur();m('Jetzt eine Taste auf der PC-Tastatur drücken (nochmal ⏺ = abbrechen)');
+}
+document.addEventListener('keydown',e=>{
+  if(!aufnahmeKnopf)return;
+  e.preventDefault();e.stopPropagation();
+  const z=hidVon(e.code),knopf=aufnahmeKnopf;
+  aufnehmen(knopf);
+  if(!z)return m('Diese Taste kann der ESP nicht senden ('+e.code+')');
+  const sel=knopf.parentNode.querySelector('select[data-f=ziel]');
+  if(![...sel.options].some(o=>o.value==z))sel.insertAdjacentHTML('beforeend',`<option value="${z}">${zielText(z)}</option>`);
+  sel.value=z;m('Aufgenommen: '+zielText(z)+' – Speichern nicht vergessen');
+},true);
+function extraHtml(art,a){
+  if(art=='taste')return `<select data-f="ziel">${zielOptionen(a)}</select><button class="k klein aufnahme" type="button" title="Taste auf der PC-Tastatur aufnehmen" onclick="aufnehmen(this)">⏺</button>`;
+  if(art=='pc')return `<select data-f="name">${(K.pc_aktionen||[]).concat(a.name&&!(K.pc_aktionen||[]).includes(a.name)?[a.name]:[]).map(n=>`<option${n==a.name?' selected':''}>${n}</option>`).join('')}</select>`;
+  if(art=='denon')return `<input data-f="befehl" list="denonListe" placeholder="MVUP" value="${a.befehl||''}" oninput="this.value=this.value.toUpperCase()"><label><input type="checkbox" data-f="halten"${a.halten?' checked':''}>halten</label>${hilfeHtml(DENON_HILFE)}`;
+  if(art=='denon_eingang')return `<select data-f="richtung"><option value="1">vor</option><option value="-1"${a.richtung<0?' selected':''}>zurück</option></select>`;
+  if(art=='tv')return `<select data-f="was">${['power','an','aus'].map(w=>`<option${w==a.was?' selected':''}>${w}</option>`).join('')}</select>`;
+  return '';
+}
+function aktionArt(sel){
+  sel.parentNode.querySelector('.extra').innerHTML=extraHtml(sel.value,{});
+  const z=sel.closest('td.lang .zeile');   /* Zeitfeld nur, wenn "lang" belegt ist */
+  if(z)z.querySelectorAll('.langms,.langms+span').forEach(x=>x.hidden=!sel.value);
+}
+function aktionLesen(box){
+  const art=box.querySelector('select').value;if(!art)return null;
+  const a={art};box.querySelectorAll('[data-f]').forEach(x=>{
+    const f=x.dataset.f;if(x.type=='checkbox'){if(x.checked)a[f]=true}else if(f=='richtung')a[f]=+x.value;else if(x.value)a[f]=x.value});
+  return a;
+}
+function zeileNeu(code,t){
+  t=t||{code,name:'',kurz:{art:'taste'}};
+  const tr=document.createElement('tr');tr.dataset.code=(t.code||'').toLowerCase();
+  tr.innerHTML=`<td><input class="code" value="${t.code||''}" oninput="this.closest('tr').dataset.code=this.value.toLowerCase()"></td>
+    <td><input class="name" value="${t.name||''}"></td><td><input type="checkbox"${t.weckt?' checked':''}></td>
+    <td class="kurz">${aktionHtml(t.kurz)}</td><td class="lang"><div class="zeile">${aktionHtml(t.lang,true)}<input class="langms" type="number" min="50" step="50" placeholder="${K.lang_ms}" title="eigene Zeit für langen Druck in ms – leer = Standard (${K.lang_ms} ms, Einstellungen → Bedienung)" value="${t.lang_ms||''}"${t.lang?'':' hidden'}><span class="hinweis"${t.lang?'':' hidden'}>ms</span></div></td>
+    <td class="knopf"><button class="k" title="ausprobieren" onclick="testen(this)">▶</button>
+    <button class="k gefahr" title="entfernen" onclick="this.closest('tr').remove()">✕</button></td>`;
+  $('tliste').appendChild(tr);return tr;
+}
+function tastenZeigen(){$('tliste').innerHTML='';(K.tasten||[]).forEach(t=>zeileNeu(t.code,t))}
+function tastenLesen(){
+  return [...$('tliste').children].map(tr=>{
+    const i=tr.querySelectorAll('td > input');const t={code:i[0].value.trim().toLowerCase(),name:i[1].value.trim()};
+    if(i[2].checked)t.weckt=true;
+    t.kurz=aktionLesen(tr.querySelector('.kurz .aktion'))||{art:'nichts'};
+    const l=aktionLesen(tr.querySelector('.lang .aktion'));if(l)t.lang=l;
+    const lms=+tr.querySelector('.langms').value;if(l&&lms>0)t.lang_ms=lms;
+    return t}).filter(t=>t.code);
+}
+async function tastenAbfragen(){
+  try{
+    const r=await (await fetch('/api/tasten?seit='+Math.max(tastenNr,0))).json();
+    if(tastenNr>=0)r.liste.filter(e=>e.gedrueckt).forEach(e=>{
+      let tr=$('tliste').querySelector(`tr[data-code="${e.code}"]`);
+      if(!tr&&$('tasten').classList.contains('an')){tr=zeileNeu(e.code);tr.querySelector('.name').placeholder='neue Taste';m('Neue Taste '+e.code+' – bitte benennen und speichern')}
+      if(tr){tr.classList.add('blink');setTimeout(()=>tr.classList.remove('blink'),700)}
+    });
+    tastenNr=r.nr;
+  }catch(e){}
+}
+
+/* --- Einstellungen --- */
+function einstZeigen(){
+  $('e_ssid').value=K.wlan.ssid;$('e_pass').value=K.wlan.pass;
+  $('e_tvip').value=K.tv.ip;$('e_tvmac').value=K.tv.mac;
+  $('e_dip').value=K.denon.ip;$('e_dein').value=(K.denon.eingaenge||[]).join(', ');$('e_dint').value=K.denon.intervall_ms;
+  $('e_lang').value=K.lang_ms;$('e_wied').value=K.wiederhol_ms??0;$('e_maus').value=K.maus_faktor;$('e_unb').value=K.unbekannte_tasten;
+  $('e_pca').value=(K.pc_aktionen||[]).join(', ');
+  $('fb_text').value=K.fb_layout||'';fbVorschau();
+  $('fb_icons').innerHTML=FB_ICONS.map(i=>'<code>@'+i+'</code>').join(' ');
+}
+function fbTastenListe(){   /* Tastenliste links im Reiter Fernbedienung */
+  const was=a=>!a?'':a.art=='pc'?'Steam: '+a.name:a.art=='taste'?'an PC'+(a.ziel?' ('+a.ziel+')':''):
+    a.art=='denon'?'Denon '+(a.befehl||''):a.art=='denon_stumm'?'Denon stumm':a.art=='denon_eingang'?'Denon-Eingang':a.art=='tv'?'TV '+(a.was||''):'nichts';
+  const box=$('fb_tasten');box.innerHTML='';
+  for(const t of tastenLesen()){
+    const b=document.createElement('button');
+    b.innerHTML='<span></span><small></small>';
+    b.firstChild.textContent=t.name||t.code;
+    b.lastChild.textContent=t.code+' · '+was(t.kurz)+(t.lang?' / lang: '+was(t.lang):'');
+    b.onclick=()=>fbEinfuegen(t.name||t.code);
+    box.appendChild(b);
+  }
+}
+const FB_NAV='56; Zurueck; Home; Menue\n0\n68; -; Hoch; -\n68; Links; OK; Rechts\n68; -; Runter; -\n10\n';
+const FB_ICONS=['hoch','runter','links','rechts','zurueck','home','menue','power','lauter','leiser','stumm','play','pause','vor','rueck','plus','minus','tv','spiel','musik','film','suche','stern','eingang','mikro'];
+function fbNavEinfuegen(){   /* Zurueck/Home/Menue + Steuerkreuz an der Schreibmarke (Namen wie in der Tastentabelle) */
+  const ta=$('fb_text'),a=ta.selectionStart,v=ta.value;
+  const name=c=>{const t=tastenLesen().find(t=>t.code==c);return t&&t.name?t.name:c};
+  const block=FB_NAV.replace(/Zurueck|Home|Menue|Hoch|Links|OK|Rechts|Runter/g,w=>name({Zurueck:'c0224',Home:'c0223',Menue:'c0040',Hoch:'c0042',Links:'c0044',OK:'c0041',Rechts:'c0045',Runter:'c0043'}[w]));
+  const vorne=a>0&&v[a-1]!='\n'?'\n':'';
+  ta.value=v.slice(0,a)+vorne+block+v.slice(a);ta.focus();fbVorschau();
+}
+function fbEinfuegen(name){
+  const ta=$('fb_text'),a=ta.selectionStart,e=ta.selectionEnd,v=ta.value;
+  /* Trenner davor, wenn noetig */
+  const davor=v.slice(0,a).replace(/[ \t]+$/,''),zeilenanfang=!davor||davor.endsWith('\n');
+  const text=(zeilenanfang?'64; ':(davor.endsWith(';')||davor.endsWith(',')?' ':'; '))+name;
+  ta.value=v.slice(0,a).replace(/[ \t]+$/,'')+text+v.slice(e);
+  ta.selectionStart=ta.selectionEnd=a-(v.slice(0,a).length-v.slice(0,a).replace(/[ \t]+$/,'').length)+text.length;
+  ta.focus();fbVorschau();
+}
+function fbVorschau(){  /* Vorschau sofort beim Tippen, gespeichert wird erst mit "Speichern" */
+  const f=$('fb_vorschau');
+  fbTastenListe();
+  if(f&&f.contentWindow)f.contentWindow.postMessage({fbLayout:$('fb_text').value,tasten:tastenLesen()},'*');
+}
+const liste=s=>s.split(',').map(x=>x.trim()).filter(x=>x);
+async function speichern(){
+  const n=JSON.parse(JSON.stringify(K));
+  n.wlan={ssid:$('e_ssid').value.trim(),pass:$('e_pass').value};
+  n.tv={ip:$('e_tvip').value.trim(),mac:$('e_tvmac').value.trim()};
+  n.denon={ip:$('e_dip').value.trim(),eingaenge:liste($('e_dein').value).map(x=>x.toUpperCase()),intervall_ms:+$('e_dint').value||150};
+  n.lang_ms=+$('e_lang').value||3000;n.wiederhol_ms=Math.max(0,+$('e_wied').value||0);n.maus_faktor=+$('e_maus').value||1;n.unbekannte_tasten=$('e_unb').value;
+  n.pc_aktionen=liste($('e_pca').value);n.tasten=tastenLesen();n.fb_layout=$('fb_text').value;
+  const r=await post('/api/konfig',n);m(r);if(r.ok)await konfigHolen();
+}
+async function konfigHolen(){K=await (await fetch('/api/konfig')).json();tastenZeigen();einstZeigen()}
+
+/* --- System --- */
+async function laden(){
+  const f=$('imp').files[0];if(!f)return m('Bitte Datei wählen');
+  const r=await post('/api/konfig',await f.text());m(r);if(r.ok)konfigHolen();
+}
+function update(){
+  const f=$('fw').files[0];if(!f)return m('Bitte Datei wählen');
+  const x=new XMLHttpRequest();x.open('POST','/api/update');
+  x.upload.onprogress=e=>$('fwfort').textContent='Übertrage … '+Math.round(e.loaded/e.total*100)+' %';
+  x.onload=()=>{let r={};try{r=JSON.parse(x.responseText)}catch(e){}
+    $('fwfort').textContent=r.ok?'Fertig – ESP startet neu, Seite lädt gleich neu.':'Fehler: '+(r.meldung||x.status);
+    if(r.ok)setTimeout(()=>location.reload(),9000)};
+  x.onerror=()=>$('fwfort').textContent='Übertragung abgebrochen';
+  x.send(f);
+}
+
+konfigHolen();status();log();tastenAbfragen();
+/* nur abfragen, was sichtbar ist - der ESP hat nur wenige Verbindungen frei */
+const sichtbar=id=>!document.hidden&&$(id).classList.contains('an');
+setInterval(()=>{if(!document.hidden)status()},2000);
+setInterval(()=>{if(sichtbar('log'))log()},1500);
+setInterval(()=>{if(sichtbar('tasten'))tastenAbfragen()},400);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){status();if(sichtbar('log'))log()}});
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+# Build-Ergebnisse und erzeugte Dateien
+firmware/build/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/managed_components/
+firmware/dependencies.lock
+# fremde Komponenten - holt werkzeuge/esp-idf-einrichten.sh
+firmware/components/
+__pycache__/
+*.pyc

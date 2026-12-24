@@ -1,0 +1,150 @@
+/* heimkino-esp - Heimkino-Zentrale auf dem XIAO ESP32S3
+ *
+ *  - haelt die Fernbedienung (UR02) per Bluetooth und gibt ihre Tasten an den PC weiter
+ *  - weckt den PC nur bei Tasten, die "weckt" haben
+ *  - schaltet Denon und TV selbst (auch wenn der PC schlaeft)
+ *  - meldet Steam-Aktionen per USB an heimkino.py ("@AKTION name")
+ *  - Weboberflaeche unter http://heimkino.local zum Einstellen
+ */
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdarg.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "esp_timer.h"
+#include "esp_system.h"
+#include "esp_log.h"
+#include "esp_ota_ops.h"
+#include "heimkino.h"
+
+double sekunden(void) { return esp_timer_get_time() / 1e6; }
+
+/* --- Log -------------------------------------------------------------------------------------- */
+
+#define LOG_ZEILEN 150
+static char s_log[LOG_ZEILEN][140];
+static int s_log_nr;
+static SemaphoreHandle_t s_log_lock;
+
+void log_zeile(const char *fmt, ...)
+{
+    char text[140];
+    int n = snprintf(text, sizeof(text), "[%8.1f] ", sekunden());
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(text + n, sizeof(text) - n, fmt, ap);
+    va_end(ap);
+    printf("%s\r\n", text);
+    if (s_log_lock && xSemaphoreTake(s_log_lock, pdMS_TO_TICKS(50)) == pdTRUE) {
+        strcpy(s_log[s_log_nr % LOG_ZEILEN], text);
+        s_log_nr++;
+        xSemaphoreGive(s_log_lock);
+    }
+}
+
+char *log_json(int seit)
+{
+    cJSON *o = cJSON_CreateObject();
+    cJSON *liste = cJSON_AddArrayToObject(o, "zeilen");
+    xSemaphoreTake(s_log_lock, portMAX_DELAY);
+    int start = s_log_nr - LOG_ZEILEN > seit ? s_log_nr - LOG_ZEILEN : seit;
+    for (int i = start; i < s_log_nr; i++) {
+        cJSON_AddItemToArray(liste, cJSON_CreateString(s_log[i % LOG_ZEILEN]));
+    }
+    cJSON_AddNumberToObject(o, "nr", s_log_nr);
+    xSemaphoreGive(s_log_lock);
+    char *text = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return text;
+}
+
+/* --- Konsole (USB) fuer Notfaelle - normal wird alles ueber die Weboberflaeche eingestellt --- */
+
+static void status_ausgeben(void)
+{
+    printf("\r\n  Heimkino ESP %s, laeuft seit %.0f s\r\n", FIRMWARE_VERSION, sekunden());
+    printf("  USB:        %s\r\n", usb_zustand());
+    printf("  Bluetooth:  %s\r\n", ble_zustand());
+    printf("  WLAN:       %s%s\r\n", wlan_zustand(), wlan_ap_aktiv() ? " (+ Einrichtungs-Netz)" : "");
+    printf("  Denon:      %s\r\n", avr_zustand());
+    printf("  Oberflaeche: http://heimkino.local  bzw. http://%s\r\n\r\n", wlan_ip());
+}
+
+static QueueHandle_t s_befehle;
+
+static void befehl(char *zeile)
+{
+    char *w[4] = {0};
+    int n = 0;
+    for (char *p = strtok(zeile, " "); p && n < 4; p = strtok(NULL, " ")) {
+        w[n++] = p;
+    }
+    if (n == 0 || w[0][0] == '@') {
+        return;                                   /* Meldungen von heimkino.py: derzeit keine */
+    }
+    if (!strcmp(w[0], "status")) {
+        status_ausgeben();
+    } else if (!strcmp(w[0], "wlan") && n >= 3) {
+        /* Notweg: WLAN ueber die Konsole setzen */
+        konfig_sperren();
+        cJSON *wl = cJSON_GetObjectItem(konfig(), "wlan");
+        cJSON_ReplaceItemInObject(wl, "ssid", cJSON_CreateString(w[1]));
+        cJSON_ReplaceItemInObject(wl, "pass", cJSON_CreateString(w[2]));
+        char *text = cJSON_PrintUnformatted(konfig());
+        konfig_freigeben();
+        konfig_ersetzen(text);
+        free(text);
+        wlan_neu_verbinden();
+    } else if (!strcmp(w[0], "koppeln")) {
+        ble_koppeln(n >= 2 ? atoi(w[1]) : -1);
+    } else if (!strcmp(w[0], "neustart")) {
+        esp_restart();
+    } else {
+        printf("Befehle: status | wlan <name> <passwort> | koppeln [nr] | neustart\r\n"
+               "Alles andere in der Weboberflaeche: http://heimkino.local\r\n");
+    }
+}
+
+static void zeile_empfangen(char *zeile)
+{
+    char *kopie = strdup(zeile);
+    if (xQueueSend(s_befehle, &kopie, 0) != pdTRUE) {
+        free(kopie);
+    }
+}
+
+void app_main(void)
+{
+    s_log_lock = xSemaphoreCreateMutex();
+    s_befehle = xQueueCreate(8, sizeof(char *));
+    konfig_laden();
+
+    /* neue Firmware als gut markieren (wichtig nach einem Update ueber die Oberflaeche) */
+    esp_ota_mark_app_valid_cancel_rollback();
+
+    usb_start(zeile_empfangen);
+    tasten_start();
+    netz_start();
+    ble_start();
+    web_start();
+    esp_log_level_set("*", ESP_LOG_WARN);
+    /* Bluedroid meldet bei jedem Audio-Paket der Sprachtaste einen harmlosen Fehler */
+    esp_log_level_set("BT_BTM", ESP_LOG_NONE);
+    LOG("Heimkino ESP %s gestartet", FIRMWARE_VERSION);
+
+    bool begruesst = false;
+    while (1) {
+        char *zeile;
+        if (xQueueReceive(s_befehle, &zeile, pdMS_TO_TICKS(500)) == pdTRUE) {
+            befehl(zeile);
+            free(zeile);
+        }
+        if (!begruesst && usb_bereit() && sekunden() > 4) {
+            begruesst = true;
+            status_ausgeben();
+        }
+    }
+}
