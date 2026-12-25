@@ -108,14 +108,23 @@ static void tastatur_bericht(const uint8_t *d, size_t len)
 
 #define SPRACH_CODE 0xcf
 static double s_t_sprache;                        /* letzte Sprachtaste, egal woher */
+static portMUX_TYPE s_sprach_mux = portMUX_INITIALIZER_UNLOCKED;
 
 static void sprache_gedrueckt(const char *quelle)
 {
+    /* Taste (HID-Host) und Sprachdienst (GATT) kommen aus zwei verschiedenen Tasks fast
+     * gleichzeitig an - Pruefen und Merken deshalb in einem Stueck, sonst kommen beide durch */
     double jetzt = sekunden();
-    if (jetzt - s_t_sprache < 1.5) {
+    bool doppelt;
+    taskENTER_CRITICAL(&s_sprach_mux);
+    doppelt = jetzt - s_t_sprache < 1.5;
+    if (!doppelt) {
+        s_t_sprache = jetzt;
+    }
+    taskEXIT_CRITICAL(&s_sprach_mux);
+    if (doppelt) {
         return;                                   /* dieselbe Taste kam schon auf dem anderen Weg */
     }
-    s_t_sprache = jetzt;
     gedrueckt_merken();
     LOG("Bluetooth: Sprachtaste (%s)", quelle);
     taste_ereignis(0xC0000 | SPRACH_CODE, true, false, NULL, 0);
