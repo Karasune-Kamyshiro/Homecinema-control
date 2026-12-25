@@ -129,6 +129,9 @@ static void ausfuehren(cJSON *aktion, const char *wer)
     } else if (!strcmp(art, "denon_eingang")) {
         cJSON *r = cJSON_GetObjectItem(aktion, "richtung");
         avr_eingang_wechseln(cJSON_IsNumber(r) && r->valuedouble < 0 ? -1 : 1);
+    } else if (!strcmp(art, "aus")) {
+        LOG("%s: Alles aus", wer);
+        schlaf_alles_aus();
     } else if (!strcmp(art, "tv")) {
         tv_befehl(feld(aktion, "was", "power"));
     }

@@ -127,6 +127,7 @@ void app_main(void)
 
     usb_start(zeile_empfangen);
     tasten_start();
+    schlaf_start();
     netz_start();
     ble_start();
     web_start();

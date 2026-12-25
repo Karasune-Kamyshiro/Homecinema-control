@@ -172,6 +172,14 @@ label.feld{display:block;margin:10px 0 3px;color:var(--leise);font-size:13px}
       <select id="e_unb"><option value="weiterleiten">an den PC weitergeben</option><option value="ignorieren">ignorieren</option></select>
       <label class="feld">Steam-Aktionen (Namen aus heimkino.py, mit Komma)</label><input id="e_pca">
     </div>
+    <div class="karte"><h3>Ein- und Ausschalten</h3>
+      <label class="hinweis" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="e_san"> TV und Denon schalten, wenn der PC schläft / aufwacht</label>
+      <label class="feld">IP-Adresse des PCs (Gegenprobe per Ping)</label><input id="e_pcip" placeholder="leer = nur USB">
+      <label class="feld">IP-Adresse des Switch-Docks</label><input id="e_swip">
+      <label class="feld">Denon-Eingang PC / Switch</label>
+      <div style="display:flex;gap:6px"><input id="e_einst" style="width:50%" placeholder="SIGAME"><input id="e_einsw" style="width:50%" placeholder="SIAUX1"></div>
+      <div class="hinweis" style="margin-top:6px">Schläft der PC, geht der TV aus – außer die Switch läuft. Wacht er auf, gehen TV und Denon an. In heimkino.py dann <code>ESP_SCHALTET_TV = True</code>.</div>
+    </div>
   </div>
   <div class="knoepfe" style="margin-top:14px"><button class="k haupt" onclick="speichern()">Speichern</button></div>
 </section>
@@ -234,7 +242,7 @@ label.feld{display:block;margin:10px 0 3px;color:var(--leise);font-size:13px}
 const $=id=>document.getElementById(id);
 let K=null, logNr=0, tastenNr=-1;
 const ZIELE=['enter','esc','space','backspace','tab','hoch','runter','links','rechts','bild_hoch','bild_runter','pos1','ende','entf','f1','f2','f3','f4','f5','f6','f7','f8','f9','f10','f11','f12'];
-const ARTEN=[['taste','an PC weitergeben'],['pc','Steam-Aktion'],['denon','Denon-Befehl'],['denon_stumm','Denon stumm'],['denon_eingang','Denon-Eingang'],['tv','TV'],['nichts','nichts']];
+const ARTEN=[['taste','an PC weitergeben'],['pc','Steam-Aktion'],['denon','Denon-Befehl'],['denon_stumm','Denon stumm'],['denon_eingang','Denon-Eingang'],['tv','TV'],['aus','Alles aus + PC schlafen'],['nichts','nichts']];
 
 function m(t){const e=$('meldung');e.textContent=typeof t=='string'?t:(t.meldung||'');e.style.display='block';clearTimeout(m.t);m.t=setTimeout(()=>e.style.display='none',2600)}
 async function post(url,body){const r=await fetch(url,{method:'POST',body:body===undefined?'':(typeof body=='string'?body:JSON.stringify(body))});return r.json()}
@@ -257,7 +265,8 @@ function punkt(k,t){return `<span class="punkt ${k}"></span>${t}`}
 async function status(){
   try{
     const s=await (await fetch('/api/status')).json();
-    $('s_usb').innerHTML=punkt(s.usb.includes('schlaeft')?'warn':s.usb=='verbunden'?'gut':'schlecht',s.usb)+'<div class="hinweis">heimkino.py '+(s.pc_hoert?'hört zu':'hört nicht zu')+'</div>';
+    $('s_usb').innerHTML=punkt(s.pc=='wach'?'gut':s.pc=='schlaeft'?'warn':'',{wach:'PC wach',schlaeft:'PC schläft'}[s.pc]||'PC '+s.pc)+
+      '<div class="hinweis">USB: '+s.usb+' · heimkino.py '+(s.pc_hoert?'hört zu':'hört nicht zu')+'</div>';
     $('s_ble').innerHTML=punkt(s.ble.verbunden?'gut':'schlecht',s.ble.zustand)+(s.ble.batterie>0?`<div class="hinweis">Batterie ${s.ble.batterie} %</div>`:'');
     const d=s.denon;
     $('s_denon').innerHTML=d.verbunden?punkt(d.power=='ON'?'gut':'warn',(d.power=='ON'?'an':'Standby')+' · '+(d.eingang||'?'))+`<div class="hinweis">Lautstärke ${d.lautstaerke||'?'}${d.stumm?' · stumm':''}</div>`:punkt('schlecht','nicht verbunden');
@@ -395,12 +404,15 @@ function einstZeigen(){
   $('e_dip').value=K.denon.ip;$('e_dein').value=(K.denon.eingaenge||[]).join(', ');$('e_dint').value=K.denon.intervall_ms;
   $('e_lang').value=K.lang_ms;$('e_wied').value=K.wiederhol_ms??0;$('e_maus').value=K.maus_faktor;$('e_unb').value=K.unbekannte_tasten;
   $('e_pca').value=(K.pc_aktionen||[]).join(', ');
+  const sch=K.schalten||{};
+  $('e_san').checked=sch.aktiv!==false;$('e_pcip').value=sch.pc_ip||'';$('e_swip').value=sch.switch_ip||'';
+  $('e_einst').value=sch.eingang_steam||'SIGAME';$('e_einsw').value=sch.eingang_switch||'SIAUX1';
   $('fb_text').value=K.fb_layout||'';fbVorschau();
   $('fb_icons').innerHTML=FB_ICONS.map(i=>'<code>@'+i+'</code>').join(' ');
 }
 function fbTastenListe(){   /* Tastenliste links im Reiter Fernbedienung */
   const was=a=>!a?'':a.art=='pc'?'Steam: '+a.name:a.art=='taste'?'an PC'+(a.ziel?' ('+a.ziel+')':''):
-    a.art=='denon'?'Denon '+(a.befehl||''):a.art=='denon_stumm'?'Denon stumm':a.art=='denon_eingang'?'Denon-Eingang':a.art=='tv'?'TV '+(a.was||''):'nichts';
+    a.art=='denon'?'Denon '+(a.befehl||''):a.art=='denon_stumm'?'Denon stumm':a.art=='denon_eingang'?'Denon-Eingang':a.art=='tv'?'TV '+(a.was||''):a.art=='aus'?'Alles aus':'nichts';
   const box=$('fb_tasten');box.innerHTML='';
   for(const t of tastenLesen()){
     const b=document.createElement('button');
@@ -441,6 +453,8 @@ async function speichern(){
   n.tv={ip:$('e_tvip').value.trim(),mac:$('e_tvmac').value.trim()};
   n.denon={ip:$('e_dip').value.trim(),eingaenge:liste($('e_dein').value).map(x=>x.toUpperCase()),intervall_ms:+$('e_dint').value||150};
   n.lang_ms=+$('e_lang').value||3000;n.wiederhol_ms=Math.max(0,+$('e_wied').value||0);n.maus_faktor=+$('e_maus').value||1;n.unbekannte_tasten=$('e_unb').value;
+  n.schalten={aktiv:$('e_san').checked,pc_ip:$('e_pcip').value.trim(),switch_ip:$('e_swip').value.trim(),
+    eingang_steam:$('e_einst').value.trim().toUpperCase()||'SIGAME',eingang_switch:$('e_einsw').value.trim().toUpperCase()||'SIAUX1'};
   n.pc_aktionen=liste($('e_pca').value);n.tasten=tastenLesen();n.fb_layout=$('fb_text').value;
   const r=await post('/api/konfig',n);m(r);if(r.ok)await konfigHolen();
 }

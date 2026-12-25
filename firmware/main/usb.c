@@ -110,6 +110,7 @@ static void usb_ereignis(tinyusb_event_t *ev, void *arg)
 
 bool usb_bereit(void) { return s_verbunden && !s_schlaeft; }
 bool usb_schlaeft(void) { return s_verbunden && s_schlaeft; }
+bool usb_verbunden(void) { return s_verbunden; }
 bool usb_wecken_erlaubt(void) { return s_wecken_erlaubt; }
 
 const char *usb_zustand(void)

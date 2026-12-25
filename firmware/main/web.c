@@ -234,6 +234,7 @@ static esp_err_t api_status(httpd_req_t *req)
     cJSON_AddStringToObject(d, "eingang", avr_eingang());
     cJSON_AddStringToObject(d, "lautstaerke", avr_lautstaerke());
     cJSON_AddBoolToObject(d, "stumm", avr_stumm());
+    cJSON_AddStringToObject(o, "pc", schlaf_zustand());
     cJSON *t = cJSON_AddObjectToObject(o, "tv");
     cJSON_AddStringToObject(t, "status", tv_letzter_status());
     cJSON_AddBoolToObject(t, "gekoppelt", wert("tv_token")[0] != 0);

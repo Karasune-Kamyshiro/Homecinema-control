@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS main.c usb.c ble.c netz.c konfig.c tasten.c web.c esp_hid_gap.c
+    SRCS main.c usb.c ble.c netz.c konfig.c tasten.c web.c schlaf.c esp_hid_gap.c
     INCLUDE_DIRS "."
     EMBED_TXTFILES index.html fb.html
     EMBED_FILES icon192.png icon512.png

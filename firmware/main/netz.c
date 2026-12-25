@@ -15,6 +15,7 @@
 #include "esp_random.h"
 #include "mbedtls/base64.h"
 #include "mdns.h"
+#include "ping/ping_sock.h"
 #include "lwip/sockets.h"
 #include "heimkino.h"
 
@@ -313,9 +314,9 @@ static esp_tls_t *tv_verbinden(int timeout_ms)
     return tls;
 }
 
-static bool tv_power(void)
+static bool tv_power_t(int timeout_ms)
 {
-    esp_tls_t *tls = tv_verbinden(10000);
+    esp_tls_t *tls = tv_verbinden(timeout_ms);
     if (!tls) {
         return false;
     }
@@ -325,6 +326,8 @@ static bool tv_power(void)
     esp_tls_conn_destroy(tls);
     return true;
 }
+
+static bool tv_power(void) { return tv_power_t(10000); }
 
 static void tv_wol(void)
 {
@@ -370,33 +373,178 @@ static void tv_task(void *arg)
         }
     } else if (strcmp(was, "power") == 0) {
         LOG("TV: KEY_POWER %s", tv_power() ? "gesendet" : "fehlgeschlagen");
-    } else if (strcmp(was, "aus") == 0) {
-        const char *st = tv_status_lesen();
-        if (strcmp(st, "on") != 0) {
-            LOG("TV: ist schon aus (%s)", st);
-        } else if (tv_power()) {
-            LOG("TV: ausgeschaltet");
+    }
+    xSemaphoreGive(s_tv_lock);
+    if (s_wlan_da && strcmp(was, "aus") == 0) {
+        tv_ausschalten(false);
+    } else if (s_wlan_da && strcmp(was, "an") == 0) {
+        tv_einschalten(NULL);
+    }
+    free(was);
+    vTaskDelete(NULL);
+}
+
+/* --- TV sicher ein-/ausschalten (blockiert, fuer eigene Tasks) ------------------------------- */
+
+static double s_power_gesendet;                   /* letztes KEY_POWER zum Ausschalten */
+
+static bool tv_warten_auf(const char *soll, int sekunden_max, bool nicht)
+{
+    for (int i = 0; i < sekunden_max; i++) {
+        bool gleich = !strcmp(tv_status_lesen(), soll);
+        if (nicht ? !gleich : gleich) {
+            return true;
         }
-    } else if (strcmp(was, "an") == 0) {
-        for (int versuch = 1; versuch <= 8; versuch++) {
-            const char *st = tv_status_lesen();
-            if (strcmp(st, "on") == 0) {
-                LOG("TV: ist an");
-                break;
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    return false;
+}
+
+/* Wartet, bis der TV aus ist - oder der Denon (vorher an) per CEC in den Standby ging.
+ * Das kommt meist nach ~3 s und ist verlaesslicher als die Statusseite des TVs. */
+static bool tv_aus_bestaetigt(bool denon_vorher, int sekunden_max)
+{
+    for (int i = 0; i < sekunden_max; i++) {
+        if (strcmp(tv_status_lesen(), "on") != 0) {
+            LOG("TV: ist aus");
+            return true;
+        }
+        if (denon_vorher && strcmp(avr_power(), "ON") != 0) {
+            LOG("TV: Denon ging per CEC in den Standby - TV ist aus (Statusseite meldet noch 'on')");
+            return true;
+        }
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    return false;
+}
+
+bool tv_ausschalten(bool denon_auch)
+{
+    xSemaphoreTake(s_tv_lock, portMAX_DELAY);
+    bool ok = true;
+    bool denon_vorher = !strcmp(avr_power(), "ON");
+    if (sekunden() - s_power_gesendet < 20) {
+        /* gerade erst ausgeschaltet, Statusseite meldet evtl. noch "on" - KEY_POWER ist ein
+         * Umschalter, ein zweites wuerde ihn wieder EINschalten */
+        LOG("TV: wurde gerade erst ausgeschaltet - sende nichts");
+    } else if (strcmp(tv_status_lesen(), "on") != 0) {
+        LOG("TV: ist schon aus (%s)", tv_letzter_status());
+    } else {
+        LOG("TV: schalte aus");
+        ok = tv_power();
+        if (ok) {
+            s_power_gesendet = sekunden();
+            if (!tv_aus_bestaetigt(denon_vorher, 20)) {
+                if (denon_vorher && !strcmp(avr_power(), "ON")) {
+                    LOG("TV: TV und Denon nach 20 s noch an - Befehl kam wohl nicht an, nochmal");
+                    ok = tv_power() && tv_aus_bestaetigt(true, 15);
+                    s_power_gesendet = sekunden();
+                } else {
+                    LOG("TV: meldet nach 20 s noch 'on' - ohne Bestaetigung vom Denon nicht nachsenden");
+                }
             }
-            if (strcmp(st, "standby") == 0) {
-                LOG("TV: Standby - sende KEY_POWER (Versuch %d)", versuch);
-                tv_power();
-            } else {
-                LOG("TV: nicht erreichbar - sende Wake-on-LAN (Versuch %d)", versuch);
-                tv_wol();
-            }
-            vTaskDelay(pdMS_TO_TICKS(3000));
         }
     }
     xSemaphoreGive(s_tv_lock);
-    free(was);
-    vTaskDelete(NULL);
+    if (denon_auch && !strcmp(avr_power(), "ON")) {
+        LOG("Denon: ist noch an - schalte ihn aus");
+        avr_senden("PWSTANDBY");
+    }
+    return ok;
+}
+
+/* Zuerst immer Wake-on-LAN: schaltet nur EIN, nie aus, und weckt den Samsung auch kurz
+ * nach dem Ausschalten, wenn er auf KEY_POWER noch nicht reagiert. KEY_POWER (Umschalter)
+ * nur als Rueckfall bei jedem dritten Versuch und nur, wenn er wirklich im Standby ist.
+ * abbruch(): true = aufhoeren (z.B. "Alles aus" gedrueckt). Rueckgabe: 1 = eingeschaltet,
+ * 2 = war schon an, 0 = nicht geklappt */
+int tv_einschalten(bool (*abbruch)(void))
+{
+    xSemaphoreTake(s_tv_lock, portMAX_DELAY);
+    int ergebnis = 0;
+    for (int versuch = 1; versuch <= 10; versuch++) {
+        if (abbruch && abbruch()) {
+            LOG("TV: Einschalten abgebrochen");
+            break;
+        }
+        const char *st = tv_status_lesen();
+        if (!strcmp(st, "on")) {
+            if (sekunden() - s_power_gesendet < 15) {
+                LOG("TV: wurde gerade ausgeschaltet - warte");
+                vTaskDelay(pdMS_TO_TICKS(3000));
+                continue;
+            }
+            LOG("TV: ist an");
+            ergebnis = versuch == 1 ? 2 : 1;
+            break;
+        }
+        if (!strcmp(st, "standby") && versuch % 3 == 0) {
+            LOG("TV: Standby - sende KEY_POWER (Versuch %d)", versuch);
+            tv_power_t(4000);
+        } else {
+            LOG("TV: %s - sende Wake-on-LAN (Versuch %d)", !strcmp(st, "standby") ? "Standby" : "nicht erreichbar", versuch);
+            tv_wol();
+        }
+        if (tv_warten_auf("on", 3, false)) {
+            LOG("TV: ist an");
+            ergebnis = 1;
+            break;
+        }
+    }
+    if (!ergebnis) {
+        LOG("TV: nicht angegangen (Status %s)", tv_letzter_status());
+    }
+    xSemaphoreGive(s_tv_lock);
+    return ergebnis;
+}
+
+/* Denon einschalten (falls noetig) und Eingang waehlen */
+void avr_auf_eingang(const char *eingang)
+{
+    if (!eingang || !eingang[0]) {
+        return;
+    }
+    if (strcmp(avr_power(), "ON") != 0) {
+        avr_senden("PWON");
+        vTaskDelay(pdMS_TO_TICKS(2000));          /* braucht kurz, bevor er Befehle annimmt */
+    }
+    avr_senden(eingang);
+    LOG("Denon: Eingang %s", eingang);
+}
+
+/* --- Ping (PC, Switch-Dock) ---------------------------------------------------------------- */
+
+typedef struct { SemaphoreHandle_t fertig; volatile int antworten; } ping_ctx_t;
+
+static void ping_ok_cb(esp_ping_handle_t h, void *arg) { ((ping_ctx_t *)arg)->antworten++; }
+static void ping_ende_cb(esp_ping_handle_t h, void *arg) { xSemaphoreGive(((ping_ctx_t *)arg)->fertig); }
+
+/* true, sobald eine von 'versuche' Anfragen beantwortet wird (je 1 s Zeitlimit) */
+bool netz_ping(const char *ip, int versuche)
+{
+    ip_addr_t ziel;
+    if (!s_wlan_da || !ip || !ip[0] || !ipaddr_aton(ip, &ziel)) {
+        return false;
+    }
+    ping_ctx_t ctx = {.fertig = xSemaphoreCreateBinary()};
+    esp_ping_config_t cfg = ESP_PING_DEFAULT_CONFIG();
+    cfg.target_addr = ziel;
+    cfg.count = versuche;
+    cfg.interval_ms = 300;
+    cfg.timeout_ms = 1000;
+    cfg.task_stack_size = 3072;
+    esp_ping_callbacks_t cb = {.cb_args = &ctx, .on_ping_success = ping_ok_cb, .on_ping_end = ping_ende_cb};
+    esp_ping_handle_t h;
+    bool ok = false;
+    if (esp_ping_new_session(&cfg, &cb, &h) == ESP_OK) {
+        esp_ping_start(h);
+        xSemaphoreTake(ctx.fertig, pdMS_TO_TICKS(versuche * 1500 + 2000));
+        esp_ping_stop(h);
+        esp_ping_delete_session(h);
+        ok = ctx.antworten > 0;
+    }
+    vSemaphoreDelete(ctx.fertig);
+    return ok;
 }
 
 void tv_befehl(const char *was)

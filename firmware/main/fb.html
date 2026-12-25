@@ -174,7 +174,7 @@ window.addEventListener('message',e=>{if(e.data&&e.data.fbLayout!==undefined){vo
 async function status(){
   try{
     const s=await (await fetch('/api/status')).json();
-    const pc=s.usb.includes('schlaeft')?['warn','PC schläft']:s.usb=='verbunden'?['gut','PC wach']:['schlecht','PC aus'];
+    const pc=s.pc=='wach'?['gut','PC wach']:s.pc=='schlaeft'?['warn','PC schläft']:['','PC '+(s.pc||'?')];
     $('p_pc').className='punkt '+pc[0];$('s_pc').textContent=pc[1];
     const tv={on:'an',standby:'Standby',off:'aus','?':'?'}[s.tv.status]||s.tv.status;
     $('s_tv').innerHTML=`<span class="punkt ${s.tv.status=='on'?'gut':''}"></span>TV ${tv}`;

@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include "cJSON.h"
 
-#define FIRMWARE_VERSION "2.4"
+#define FIRMWARE_VERSION "2.5"
 
 /* --- Log: geht an die USB-Konsole und in einen Puffer fuer die Weboberflaeche --- */
 double sekunden(void);
@@ -30,6 +30,7 @@ void wert_setzen(const char *key, const char *v);
 void usb_start(void (*zeile_empfangen)(char *zeile));
 bool usb_bereit(void);
 bool usb_schlaeft(void);
+bool usb_verbunden(void);                      /* am PC angemeldet (wach oder schlafend) */
 bool usb_wecken(void);
 void usb_tastatur_roh(const uint8_t *bericht8);  /* 8-Byte-Tastaturbericht */
 void usb_medientaste(uint16_t usage);
@@ -73,6 +74,15 @@ const char *avr_lautstaerke(void);             /* z.B. "45" */
 bool avr_stumm(void);
 void avr_eingang_wechseln(int richtung);       /* +1 / -1 durch die Liste */
 void avr_stumm_umschalten(void);
+void avr_auf_eingang(const char *eingang);     /* PWON falls noetig, dann Eingang (blockiert) */
+bool tv_ausschalten(bool denon_auch);          /* sicher, ohne doppeltes KEY_POWER (blockiert) */
+int tv_einschalten(bool (*abbruch)(void));     /* WoL zuerst; 1 = an, 2 = war schon an, 0 = nein */
+bool netz_ping(const char *ip, int versuche);  /* blockiert ~1 s je Versuch */
+
+/* --- PC schlaeft / wacht: TV und Denon mitschalten (schlaf.c) ---------------------------- */
+void schlaf_start(void);
+const char *schlaf_zustand(void);              /* "wach", "schlaeft", ... fuer die Oberflaeche */
+void schlaf_alles_aus(void);                   /* langer Druck auf Power: "Alles aus + PC schlafen" */
 
 /* --- Weboberflaeche ----------------------------------------------------------------------------- */
 void web_start(void);

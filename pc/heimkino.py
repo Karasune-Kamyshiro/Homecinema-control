@@ -121,6 +121,7 @@ AKTIONEN = {
     "tv_an":        ("tv_an",),
     "tv_aus":       ("tv_aus",),
     "aus_und_schlafen": ("tv_aus_und_schlafen",),
+    "schlafen":     ("ruhezustand",),     # "Alles aus" am ESP: der ESP schaltet TV/Denon
     # Beispiele:
     # "schlafen":     ("ruhezustand",),
     # "lauter":       ("denon", "MVUP"),
@@ -142,6 +143,10 @@ CONTROLLER_ENTPRELLEN = 1.5          # Sekunden
 # Tastenbelegung, langer Druck, Wecken, Maus-Tempo: alles im ESP.
 ESP_AKTIV = True
 ESP_USB_ID = ("303a", "4011")        # Hersteller-/Produktnummer des ESP
+# Der ESP schaltet TV und Denon selbst, wenn der PC schlaeft / aufwacht (ab Firmware 2.5,
+# Weboberflaeche -> Einstellungen -> Ein- und Ausschalten). Dann macht es dieses Skript
+# beim Ruhezustand nicht mehr (TV_AUS_BEIM_SUSPEND / TV_AN_NACH_RESUME gelten nicht).
+ESP_SCHALTET_TV = True
 
 # --- WLED-Anzeige (Steam-Downloads, CPU/GPU, Speicher) -----------------------
 WLED_AKTIV = True
@@ -1998,7 +2003,9 @@ def schlaf(phase):
         if BT_WECKEN:
             bt_wecken_setzen()
         threads = []
-        if stempel_alter("nur-pc") < 180 and stempel_zeit("nur-pc") > stempel_zeit("aus-erzwungen"):
+        if ESP_SCHALTET_TV:
+            log("TV und Denon schaltet der ESP")
+        elif stempel_alter("nur-pc") < 180 and stempel_zeit("nur-pc") > stempel_zeit("aus-erzwungen"):
             log("Nur der PC schlaeft (Switch laeuft) - TV und Denon bleiben an")
         elif stempel_alter("aus-erzwungen") < 180:
             # "TV aus + Ruhezustand": letzte Kontrolle, Switch und Denon egal
@@ -2023,7 +2030,7 @@ def schlaf(phase):
         log(f"Aufgewacht (Wakeup-IRQ: {sysfs_lesen('/sys/power/pm_wakeup_irq') or '?'})")
         if BT_WECKEN:
             bt_wecken_setzen()
-        if TV_AN_NACH_RESUME:
+        if TV_AN_NACH_RESUME and not ESP_SCHALTET_TV:
             tv_an()
     else:
         sys.exit("Aufruf: schlaf pre|post")
