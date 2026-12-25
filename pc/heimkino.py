@@ -659,8 +659,8 @@ def _tv_verbinden(timeout):
     return ws
 
 
-def tv_taste(taste):
-    ws = _tv_verbinden(10)
+def tv_taste(taste, timeout=10):
+    ws = _tv_verbinden(timeout)
     try:
         ws.send(json.dumps({"method": "ms.remote.control", "params": {
             "Cmd": "Click", "DataOfCmd": taste, "Option": "false",
@@ -834,8 +834,9 @@ def tv_an():
         return False
 
     warte_auf_ping(GATEWAY)
-    # Status vor jedem Versuch neu abfragen, damit KEY_POWER (Umschalter)
-    # nur gesendet wird, wenn der TV wirklich im Standby ist
+    # Zuerst immer Wake-on-LAN: das schaltet nur EIN, nie aus, und weckt den TV auch
+    # kurz nach dem Ausschalten, wenn er auf KEY_POWER noch nicht reagiert.
+    # KEY_POWER (ein Umschalter!) nur als Rueckfall, wenn er wirklich im Standby ist.
     for versuch in range(1, 11):
         if abbrechen():
             return False
@@ -848,14 +849,15 @@ def tv_an():
             log("TV ist an")           # war schon an -> Denon-Eingang nicht anfassen
             return True
         stempel_setzen("tv-an")
-        if st == "standby":
+        if st == "standby" and versuch % 3 == 0:
             log(f"Versuch {versuch}/10: TV im Standby - sende KEY_POWER")
             try:
-                tv_taste("KEY_POWER")
+                tv_taste("KEY_POWER", timeout=4)
             except Exception as e:
                 log(f"  TV-Befehl fehlgeschlagen: {e}")
         else:
-            log(f"Versuch {versuch}/10: TV nicht erreichbar - sende Wake-on-LAN")
+            log(f"Versuch {versuch}/10: TV {'im Standby' if st == 'standby' else 'nicht erreichbar'}"
+                " - sende Wake-on-LAN")
             tv_wol()
         if tv_warten("on", 3):
             log("TV ist an")
