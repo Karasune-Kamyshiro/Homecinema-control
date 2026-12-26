@@ -360,15 +360,37 @@ static void tv_wol(void)
             paket[6 + i * 6 + j] = m[j];
         }
     }
+    /* An die Broadcast-Adresse des Heimnetzes (z.B. 192.168.178.255) UND an 255.255.255.255:
+     * Letztere kann lwIP auf die falsche Schnittstelle legen (der ESP hat auch das
+     * Einrichtungs-Netz), die Netz-Adresse geht sicher ins WLAN. */
+    uint32_t netz_bc = 0;
+    esp_netif_ip_info_t ip;
+    esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    if (sta && esp_netif_get_ip_info(sta, &ip) == ESP_OK && ip.ip.addr) {
+        netz_bc = ip.ip.addr | ~ip.netmask.addr;
+    }
     int s = socket(AF_INET, SOCK_DGRAM, 0);
     int an = 1;
     setsockopt(s, SOL_SOCKET, SO_BROADCAST, &an, sizeof(an));
-    struct sockaddr_in ziel = {.sin_family = AF_INET, .sin_port = htons(9), .sin_addr.s_addr = htonl(INADDR_BROADCAST)};
-    for (int i = 0; i < 2; i++) {
-        sendto(s, paket, sizeof(paket), 0, (struct sockaddr *)&ziel, sizeof(ziel));
-        vTaskDelay(pdMS_TO_TICKS(300));
+    struct sockaddr_in ziele[3] = {
+        {.sin_family = AF_INET, .sin_port = htons(9), .sin_addr.s_addr = netz_bc},
+        {.sin_family = AF_INET, .sin_port = htons(7), .sin_addr.s_addr = netz_bc},
+        {.sin_family = AF_INET, .sin_port = htons(9), .sin_addr.s_addr = htonl(INADDR_BROADCAST)},
+    };
+    int ok = 0;
+    for (int runde = 0; runde < 3; runde++) {
+        for (int z = netz_bc ? 0 : 2; z < 3; z++) {
+            ok += sendto(s, paket, sizeof(paket), 0, (struct sockaddr *)&ziele[z], sizeof(ziele[z])) == sizeof(paket);
+        }
+        vTaskDelay(pdMS_TO_TICKS(150));
     }
     close(s);
+    DBG("TV: Wake-on-LAN an " IPSTR " und 255.255.255.255 (%d Pakete gesendet)",
+        IP2STR((esp_ip4_addr_t *)&netz_bc), ok);
+    /* Rueckfall: auch der PC schickt eins (frueher ging es von dort zuverlaessig) */
+    if (usb_pc_hoert()) {
+        usb_an_pc("@WOL");
+    }
 }
 
 static SemaphoreHandle_t s_tv_lock;

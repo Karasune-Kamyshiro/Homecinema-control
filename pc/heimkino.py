@@ -1232,6 +1232,10 @@ def esp_zeile(zeile):
             aktion_starten(name)
         else:
             log(f"ESP: unbekannte Aktion '{name}' - Namen siehe AKTIONEN")
+    elif zeile.startswith("@WOL"):
+        # der ESP schaltet den TV ein und bittet zusaetzlich um ein Wake-on-LAN vom PC
+        debug("ESP: Wake-on-LAN fuer den TV")
+        im_hintergrund(tv_wol)
     elif zeile.startswith("@FB "):
         neu = zeile[4:].strip() == "1"
         if neu != _esp_fb:
