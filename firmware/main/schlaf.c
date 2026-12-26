@@ -136,7 +136,7 @@ static void wechsel(pc_t neu, const char *grund, bool handeln)
 static void schlaf_task(void *arg)
 {
     double pruefen_seit = 0, letzter_ping = 0;
-    int fehlschlaege = 0;
+    int fehlschlaege = 0, treffer = 0;
     bool pause_gemeldet = false;
     int usb_vorher = -1;
     vTaskDelay(pdMS_TO_TICKS(4000));              /* USB und WLAN kommen lassen */
@@ -165,9 +165,12 @@ static void schlaf_task(void *arg)
         case PC_UNBEKANNT:                        /* nach dem Start: nur feststellen, nicht schalten */
             if (usb_wach) {
                 wechsel(PC_WACH, "USB aktiv", false);
+            } else if (jetzt < 20) {
+                /* USB-Anmeldung nach einem Neustart des ESP abwarten; der erste Ping direkt
+                 * nach dem WLAN-Start geht ausserdem gern verloren */
             } else if (pc_ip[0]) {
-                wechsel(netz_ping(pc_ip, 2) ? PC_WACH : PC_SCHLAEFT, "Ping beim Start", false);
-            } else if (jetzt > 10) {
+                wechsel(netz_ping(pc_ip, 3) ? PC_WACH : PC_SCHLAEFT, "Ping beim Start", false);
+            } else {
                 wechsel(PC_SCHLAEFT, "kein USB", false);
             }
             break;
@@ -219,12 +222,21 @@ static void schlaf_task(void *arg)
 
         case PC_SCHLAEFT:
             if (usb_wach) {
+                treffer = 0;
                 wechsel(PC_WACH, "USB aktiv", true);
-            } else if (!usb && pc_ip[0] && jetzt - letzter_ping > 3) {
+            } else if (pc_ip[0] && jetzt - letzter_ping > (usb ? 10 : 3)) {
+                /* Rueckfall: antwortet der PC auf Ping, ist er wach - auch wenn USB das nicht
+                 * meldet (z.B. ESP nicht angemeldet) */
                 letzter_ping = jetzt;
                 if (netz_ping(pc_ip, 1)) {
-                    fehlschlaege = 0;
-                    wechsel(PC_WACH, "kein USB, Ping antwortet", true);
+                    DBG("Schlaf-Erkennung: PC antwortet im Schlaf-Zustand (%d/2), USB %s", treffer + 1,
+                        usb ? "schlaeft" : "nicht angemeldet");
+                    if (++treffer >= 2) {
+                        treffer = fehlschlaege = 0;
+                        wechsel(PC_WACH, usb ? "Ping antwortet, USB meldet noch Schlaf" : "kein USB, Ping antwortet", true);
+                    }
+                } else {
+                    treffer = 0;
                 }
             }
             break;
