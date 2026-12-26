@@ -18,30 +18,94 @@
 #include "esp_system.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
+#include <time.h>
+#include "esp_attr.h"
 #include "heimkino.h"
 
 double sekunden(void) { return esp_timer_get_time() / 1e6; }
 
 /* --- Log -------------------------------------------------------------------------------------- */
 
-#define LOG_ZEILEN 150
-static char s_log[LOG_ZEILEN][140];
-static int s_log_nr;
+/* Das Log liegt in einem Speicherbereich, der einen Neustart des ESP (Update, Absturz)
+ * uebersteht - nur Strom weg loescht es. */
+#define LOG_ZEILEN 250
+#define LOG_MAGIC 0x4c4f4721
+static __NOINIT_ATTR char s_log[LOG_ZEILEN][140];
+static __NOINIT_ATTR int s_log_nr;
+static __NOINIT_ATTR uint32_t s_log_magic;
 static SemaphoreHandle_t s_log_lock;
+static volatile bool s_debug = true;
 
-void log_zeile(const char *fmt, ...)
+static void log_vzeile(const char *vorne, const char *fmt, va_list ap)
 {
     char text[140];
-    int n = snprintf(text, sizeof(text), "[%8.1f] ", sekunden());
-    va_list ap;
-    va_start(ap, fmt);
+    time_t t = time(NULL);
+    int n;
+    if (t > 1700000000) {                         /* Uhrzeit aus dem Netz ist da */
+        struct tm tm;
+        localtime_r(&t, &tm);
+        n = snprintf(text, sizeof(text), "[%02d.%02d. %02d:%02d:%02d] %s", tm.tm_mday, tm.tm_mon + 1,
+                     tm.tm_hour, tm.tm_min, tm.tm_sec, vorne);
+    } else {
+        n = snprintf(text, sizeof(text), "[%8.1f] %s", sekunden(), vorne);
+    }
     vsnprintf(text + n, sizeof(text) - n, fmt, ap);
-    va_end(ap);
     printf("%s\r\n", text);
     if (s_log_lock && xSemaphoreTake(s_log_lock, pdMS_TO_TICKS(50)) == pdTRUE) {
         strcpy(s_log[s_log_nr % LOG_ZEILEN], text);
         s_log_nr++;
         xSemaphoreGive(s_log_lock);
+    }
+}
+
+void log_zeile(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    log_vzeile("", fmt, ap);
+    va_end(ap);
+}
+
+/* ausfuehrliches Log (Weboberflaeche -> Log -> "Ausführlich"), Zeilen mit "· " */
+void log_debug(const char *fmt, ...)
+{
+    if (!s_debug) {
+        return;
+    }
+    va_list ap;
+    va_start(ap, fmt);
+    log_vzeile("· ", fmt, ap);
+    va_end(ap);
+}
+
+void log_debug_setzen(bool an) { s_debug = an; }
+bool log_debug_an(void) { return s_debug; }
+
+static void log_anfangen(void)
+{
+    if (s_log_magic != LOG_MAGIC || s_log_nr < 0) {
+        memset(s_log, 0, sizeof(s_log));
+        s_log_nr = 0;
+        s_log_magic = LOG_MAGIC;
+    } else {
+        for (int i = 0; i < LOG_ZEILEN; i++) {
+            s_log[i][139] = 0;                    /* Sicherheit nach einem Absturz */
+        }
+    }
+}
+
+static const char *neustart_grund(void)
+{
+    switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "Strom an";
+    case ESP_RST_SW: return "Neustart (Update/Weboberflaeche)";
+    case ESP_RST_PANIC: return "ABSTURZ";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT: return "ABSTURZ (Watchdog)";
+    case ESP_RST_BROWNOUT: return "Spannung eingebrochen";
+    case ESP_RST_USB: return "USB-Reset";
+    default: return "unbekannt";
     }
 }
 
@@ -118,7 +182,10 @@ static void zeile_empfangen(char *zeile)
 
 void app_main(void)
 {
+    log_anfangen();
     s_log_lock = xSemaphoreCreateMutex();
+    setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);   /* deutsche Zeit fuers Log */
+    tzset();
     s_befehle = xQueueCreate(8, sizeof(char *));
     konfig_laden();
 
@@ -134,7 +201,10 @@ void app_main(void)
     esp_log_level_set("*", ESP_LOG_WARN);
     /* Bluedroid meldet bei jedem Audio-Paket der Sprachtaste einen harmlosen Fehler */
     esp_log_level_set("BT_BTM", ESP_LOG_NONE);
-    LOG("Heimkino ESP %s gestartet", FIRMWARE_VERSION);
+    LOG("===== Heimkino ESP %s gestartet - Grund: %s =====", FIRMWARE_VERSION, neustart_grund());
+    konfig_sperren();
+    log_debug_setzen(!cJSON_IsFalse(cJSON_GetObjectItem(konfig(), "debug")));
+    konfig_freigeben();
 
     bool begruesst = false;
     while (1) {

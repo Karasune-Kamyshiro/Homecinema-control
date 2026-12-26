@@ -54,6 +54,7 @@ static bool alt(double t, double sekunden_max) { return t == 0 || sekunden() - t
 static void einschlafen(void)
 {
     if (!aktiv()) {
+        LOG("Schlafen: Ein-/Ausschalten ist in den Einstellungen aus - TV bleibt");
         return;
     }
     if (!alt(s_nur_pc, 180)) {
@@ -72,6 +73,8 @@ static void einschlafen(void)
     text("schalten.eingang_switch", "SIAUX1", sw_ein, sizeof(sw_ein));
     text("schalten.switch_ip", "", sw_ip, sizeof(sw_ip));
     bool denon_an = !strcmp(avr_power(), "ON");
+    DBG("Schlafen: Denon %s, Eingang '%s', Denon verbunden %s, TV '%s'", denon_an ? "an" : avr_power(),
+        avr_eingang(), avr_verbunden() ? "ja" : "NEIN", tv_letzter_status());
     if (denon_an && eingang_ist(avr_eingang(), sw_ein)) {
         LOG("Schlafen: Switch laeuft (Denon an, Eingang %s) - TV bleibt an", avr_eingang());
         return;
@@ -94,6 +97,7 @@ static void aufwachen(void)
 {
     s_nur_pc = s_aus_erzwungen = s_aus_erledigt = 0;
     if (!aktiv()) {
+        LOG("Aufwachen: Ein-/Ausschalten ist in den Einstellungen aus - TV bleibt");
         return;
     }
     s_aufwachen_beginn = sekunden();
@@ -134,12 +138,28 @@ static void schlaf_task(void *arg)
     double pruefen_seit = 0, letzter_ping = 0;
     int fehlschlaege = 0;
     bool pause_gemeldet = false;
+    int usb_vorher = -1;
     vTaskDelay(pdMS_TO_TICKS(4000));              /* USB und WLAN kommen lassen */
     while (1) {
         char pc_ip[20];
         text("schalten.pc_ip", "", pc_ip, sizeof(pc_ip));
         bool usb = usb_verbunden(), usb_wach = usb_bereit();
         double jetzt = sekunden();
+        int usb_jetzt = usb ? (usb_wach ? 2 : 1) : 0;
+        static uint32_t z_alt[4];
+        uint32_t z[4];
+        usb_zaehler(z);
+        if (memcmp(z, z_alt, sizeof(z))) {
+            DBG("USB-Ereignisse: %lux angemeldet, %lux getrennt, %lux schlafen, %lux aufgewacht",
+                (unsigned long)(z[0] - z_alt[0]), (unsigned long)(z[1] - z_alt[1]),
+                (unsigned long)(z[2] - z_alt[2]), (unsigned long)(z[3] - z_alt[3]));
+            memcpy(z_alt, z, sizeof(z));
+        }
+        if (usb_jetzt != usb_vorher) {
+            DBG("Schlaf-Erkennung: USB %s, Zustand '%s', PC-IP '%s'",
+                usb_jetzt == 2 ? "wach" : usb_jetzt == 1 ? "schlaeft" : "getrennt", NAMEN[s_pc], pc_ip);
+            usb_vorher = usb_jetzt;
+        }
 
         switch (s_pc) {
         case PC_UNBEKANNT:                        /* nach dem Start: nur feststellen, nicht schalten */
@@ -162,6 +182,9 @@ static void schlaf_task(void *arg)
                 /* ohne USB: nur der Ping */
                 letzter_ping = jetzt;
                 fehlschlaege = netz_ping(pc_ip, 1) ? 0 : fehlschlaege + 1;
+                if (fehlschlaege) {
+                    DBG("Schlaf-Erkennung (ohne USB): kein Ping (%d/3)", fehlschlaege);
+                }
                 if (fehlschlaege >= 3) {
                     wechsel(PC_SCHLAEFT, "kein USB, Ping bleibt aus", true);
                 }
@@ -178,13 +201,19 @@ static void schlaf_task(void *arg)
                     wechsel(PC_SCHLAEFT, "USB schlaeft seit 3 s", true);
                 }
             } else if (netz_ping(pc_ip, 1)) {
+                if (fehlschlaege || jetzt - pruefen_seit < 2) {
+                    DBG("Schlaf-Erkennung: PC antwortet auf Ping (%.0f s nach USB-Schlaf)", jetzt - pruefen_seit);
+                }
                 fehlschlaege = 0;
                 if (!pause_gemeldet && jetzt - pruefen_seit > 30) {
                     LOG("PC: USB schlaeft, aber der PC antwortet noch - nur eine USB-Pause");
                     pause_gemeldet = true;
                 }
-            } else if (++fehlschlaege >= 3) {
-                wechsel(PC_SCHLAEFT, "USB schlaeft, Ping bleibt aus", true);
+            } else {
+                DBG("Schlaf-Erkennung: kein Ping (%d/3)", fehlschlaege + 1);
+                if (++fehlschlaege >= 3) {
+                    wechsel(PC_SCHLAEFT, "USB schlaeft, Ping bleibt aus", true);
+                }
             }
             break;
 

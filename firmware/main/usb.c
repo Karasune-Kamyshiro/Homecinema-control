@@ -86,6 +86,14 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_
 /* --- Zustand ----------------------------------------------------------------- */
 
 static volatile bool s_verbunden, s_schlaeft, s_wecken_erlaubt;
+static volatile uint32_t s_zaehler[4];            /* angemeldet, getrennt, schlaeft, wach */
+
+void usb_zaehler(uint32_t z[4])
+{
+    for (int i = 0; i < 4; i++) {
+        z[i] = s_zaehler[i];
+    }
+}
 
 static void usb_ereignis(tinyusb_event_t *ev, void *arg)
 {
@@ -93,17 +101,21 @@ static void usb_ereignis(tinyusb_event_t *ev, void *arg)
     case TINYUSB_EVENT_ATTACHED:
         s_verbunden = true;
         s_schlaeft = false;
+        s_zaehler[0]++;
         break;
     case TINYUSB_EVENT_DETACHED:
         s_verbunden = false;
+        s_zaehler[1]++;
         break;
     case TINYUSB_EVENT_SUSPENDED:
         s_schlaeft = true;
         s_wecken_erlaubt = ev->suspended.remote_wakeup;
+        s_zaehler[2]++;   /* hier nichts loggen: die Konsole haengt selbst am schlafenden USB */
         /* Ausgabe geht hier nicht mehr an den PC - erscheint nach dem Aufwachen nicht */
         break;
     case TINYUSB_EVENT_RESUMED:
         s_schlaeft = false;
+        s_zaehler[3]++;
         break;
     }
 }

@@ -211,7 +211,11 @@ label.feld{display:block;margin:10px 0 3px;color:var(--leise);font-size:13px}
 
 <section id="log">
   <div class="leiste"><div class="hinweis">Neueste Zeilen unten.</div>
-    <label class="hinweis"><input type="checkbox" id="funklog" onchange="ble('funklog&an='+(this.checked?1:0))"> Bluetooth-Suche mitloggen</label></div>
+    <div class="knoepfe" style="margin:0;align-items:center">
+      <label class="hinweis"><input type="checkbox" id="dbg" onchange="debugSetzen(this.checked)"> Ausführlich (·-Zeilen)</label>
+      <label class="hinweis"><input type="checkbox" id="funklog" onchange="ble('funklog&an='+(this.checked?1:0))"> Bluetooth-Suche mitloggen</label>
+      <button class="k" onclick="logLaden()">Herunterladen</button></div></div>
+    <div class="hinweis" style="margin-bottom:8px">Das Log übersteht einen Neustart des ESP, nur Strom weg löscht es. Uhrzeit kommt aus dem Netz.</div>
   <div id="log"></div>
 </section>
 
@@ -274,6 +278,12 @@ async function status(){
     $('s_wlan').innerHTML=punkt(s.wlan.zustand.startsWith('verbunden')?'gut':'warn',s.wlan.zustand)+(s.wlan.ap?'<div class="hinweis">Einrichtungs-Netz „Heimkino-ESP“ aktiv</div>':'');
     $('s_fw').textContent='Version '+s.version+', läuft seit '+dauer(s.laufzeit);
   }catch(e){}
+}
+function debugSetzen(an){K.debug=an;post('/api/konfig',K).then(r=>m(an?'Ausführliches Log an':'Ausführliches Log aus'))}
+async function logLaden(){
+  const r=await (await fetch('/api/log?seit=0')).json();
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([r.zeilen.join('\n')+'\n'],{type:'text/plain'}));
+  a.download='heimkino-esp-log.txt';a.click();
 }
 function dauer(s){const t=Math.floor(s/86400),h=Math.floor(s%86400/3600),mi=Math.floor(s%3600/60);return (t?t+' T ':'')+(h?h+' h ':'')+mi+' min'}
 
@@ -404,6 +414,7 @@ function einstZeigen(){
   $('e_dip').value=K.denon.ip;$('e_dein').value=(K.denon.eingaenge||[]).join(', ');$('e_dint').value=K.denon.intervall_ms;
   $('e_lang').value=K.lang_ms;$('e_wied').value=K.wiederhol_ms??0;$('e_maus').value=K.maus_faktor;$('e_unb').value=K.unbekannte_tasten;
   $('e_pca').value=(K.pc_aktionen||[]).join(', ');
+  $('dbg').checked=K.debug!==false;
   const sch=K.schalten||{};
   $('e_san').checked=sch.aktiv!==false;$('e_pcip').value=sch.pc_ip||'';$('e_swip').value=sch.switch_ip||'';
   $('e_einst').value=sch.eingang_steam||'SIGAME';$('e_einsw').value=sch.eingang_switch||'SIAUX1';

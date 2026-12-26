@@ -5,12 +5,16 @@
 #include <stddef.h>
 #include "cJSON.h"
 
-#define FIRMWARE_VERSION "2.6"
+#define FIRMWARE_VERSION "2.7"
 
 /* --- Log: geht an die USB-Konsole und in einen Puffer fuer die Weboberflaeche --- */
 double sekunden(void);
 void log_zeile(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 #define LOG(...) log_zeile(__VA_ARGS__)
+void log_debug(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+#define DBG(...) log_debug(__VA_ARGS__)
+void log_debug_setzen(bool an);
+bool log_debug_an(void);
 char *log_json(int seit);                      /* neue Zeilen als JSON (free()!) */
 
 /* --- Konfiguration (JSON im Flash) ---------------------------------------------------- */
@@ -31,6 +35,7 @@ void usb_start(void (*zeile_empfangen)(char *zeile));
 bool usb_bereit(void);
 bool usb_schlaeft(void);
 bool usb_verbunden(void);                      /* am PC angemeldet (wach oder schlafend) */
+void usb_zaehler(uint32_t z[4]);               /* Anzahl Ereignisse: angemeldet, getrennt, schlaeft, wach */
 bool usb_wecken(void);
 void usb_tastatur_roh(const uint8_t *bericht8);  /* 8-Byte-Tastaturbericht */
 void usb_medientaste(uint16_t usage);

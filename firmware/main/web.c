@@ -284,6 +284,11 @@ static esp_err_t api_konfig_speichern(httpd_req_t *req)
     char *text = cJSON_PrintUnformatted(neu);
     cJSON_Delete(neu);
     bool ok = konfig_ersetzen(text);
+    if (ok) {
+        konfig_sperren();
+        log_debug_setzen(!cJSON_IsFalse(cJSON_GetObjectItem(konfig(), "debug")));
+        konfig_freigeben();
+    }
     free(text);
     if (ok && (strcmp(alt_ssid, konfig_text("wlan.ssid", "")) || strcmp(alt_pass, konfig_text("wlan.pass", "")))) {
         wlan_neu_verbinden();

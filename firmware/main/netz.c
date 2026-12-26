@@ -16,6 +16,7 @@
 #include "mbedtls/base64.h"
 #include "mdns.h"
 #include "ping/ping_sock.h"
+#include "esp_sntp.h"
 #include "lwip/sockets.h"
 #include "heimkino.h"
 
@@ -71,6 +72,14 @@ static void wlan_ereignis(void *arg, esp_event_base_t base, int32_t id, void *da
         snprintf(s_ip, sizeof(s_ip), IPSTR, IP2STR(&e->ip_info.ip));
         s_wlan_da = true;
         LOG("WLAN: verbunden, IP %s - Oberflaeche unter http://heimkino.local", s_ip);
+        static bool sntp_laeuft;
+        if (!sntp_laeuft) {                       /* Uhrzeit fuers Log */
+            sntp_laeuft = true;
+            esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
+            esp_sntp_setservername(0, "fritz.box");
+            esp_sntp_setservername(1, "pool.ntp.org");
+            esp_sntp_init();
+        }
     }
 }
 
@@ -318,8 +327,10 @@ static bool tv_power_t(int timeout_ms)
 {
     esp_tls_t *tls = tv_verbinden(timeout_ms);
     if (!tls) {
+        LOG("TV: KEY_POWER nicht gesendet - keine Verbindung");
         return false;
     }
+    DBG("TV: sende KEY_POWER");
     ws_schreiben(tls, "{\"method\":\"ms.remote.control\",\"params\":{\"Cmd\":\"Click\","
                       "\"DataOfCmd\":\"KEY_POWER\",\"Option\":\"false\",\"TypeOfRemote\":\"SendRemoteKey\"}}");
     vTaskDelay(pdMS_TO_TICKS(1500));
@@ -420,7 +431,10 @@ static bool tv_aus_bestaetigt(bool denon_vorher, int sekunden_max)
 
 bool tv_ausschalten(bool denon_auch)
 {
+    DBG("TV aus: warte auf TV-Sperre");
     xSemaphoreTake(s_tv_lock, portMAX_DELAY);
+    DBG("TV aus: Status '%s', Denon '%s', letztes KEY_POWER vor %.0f s", tv_letzter_status(), avr_power(),
+        sekunden() - s_power_gesendet);
     bool ok = true;
     bool denon_vorher = !strcmp(avr_power(), "ON");
     if (sekunden() - s_power_gesendet < 20) {
