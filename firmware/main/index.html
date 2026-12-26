@@ -287,13 +287,17 @@ async function logLaden(){
 }
 function dauer(s){const t=Math.floor(s/86400),h=Math.floor(s%86400/3600),mi=Math.floor(s%3600/60);return (t?t+' T ':'')+(h?h+' h ':'')+mi+' min'}
 
+let logLaeuft=false;
 async function log(){
+  if(logLaeuft)return;logLaeuft=true;   /* nie zwei Abfragen gleichzeitig, sonst doppelte Zeilen */
   try{
     const r=await (await fetch('/api/log?seit='+logNr)).json();
-    if(r.zeilen.length){const e=$('log'),unten=e.scrollTop+e.clientHeight>=e.scrollHeight-20;
-      e.textContent+=r.zeilen.join('\n')+'\n';if(unten)e.scrollTop=1e9}
-    logNr=r.nr;
+    const neu=r.zeilen.slice(Math.max(0,logNr-(r.von??logNr)));
+    if(neu.length){const e=$('log'),unten=e.scrollTop+e.clientHeight>=e.scrollHeight-20;
+      e.textContent+=neu.join('\n')+'\n';if(unten)e.scrollTop=1e9}
+    logNr=Math.max(logNr,r.nr);
   }catch(e){}
+  logLaeuft=false;
 }
 
 /* --- Tasten --- */

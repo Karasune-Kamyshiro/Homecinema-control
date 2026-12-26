@@ -35,13 +35,17 @@ static __NOINIT_ATTR int s_log_nr;
 static __NOINIT_ATTR uint32_t s_log_magic;
 static SemaphoreHandle_t s_log_lock;
 static volatile bool s_debug = true;
+static volatile bool s_zeit_ok;                   /* Uhrzeit aus dem Netz geholt */
+
+void log_zeit_ok(void) { s_zeit_ok = true; }
 
 static void log_vzeile(const char *vorne, const char *fmt, va_list ap)
 {
     char text[140];
     time_t t = time(NULL);
     int n;
-    if (t > 1700000000) {                         /* Uhrzeit aus dem Netz ist da */
+    if (s_zeit_ok && t > 1700000000) {            /* Uhrzeit aus dem Netz ist da (nach einem
+                                                     Neustart ist die alte Uhr ungenau) */
         struct tm tm;
         localtime_r(&t, &tm);
         n = snprintf(text, sizeof(text), "[%02d.%02d. %02d:%02d:%02d] %s", tm.tm_mday, tm.tm_mon + 1,
@@ -119,6 +123,7 @@ char *log_json(int seit)
         cJSON_AddItemToArray(liste, cJSON_CreateString(s_log[i % LOG_ZEILEN]));
     }
     cJSON_AddNumberToObject(o, "nr", s_log_nr);
+    cJSON_AddNumberToObject(o, "von", start);    /* Nummer der ersten gelieferten Zeile */
     xSemaphoreGive(s_log_lock);
     char *text = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);

@@ -130,7 +130,10 @@ static void wechsel(pc_t neu, const char *grund, bool handeln)
         einschlafen();
     } else if (neu == PC_WACH && vorher == PC_SCHLAEFT) {
         aufwachen();
+    } else {
+        return;
     }
+    DBG("Schlaf-Erkennung: Stapel noch frei %u Bytes", (unsigned)uxTaskGetStackHighWaterMark(NULL));
 }
 
 static void schlaf_task(void *arg)
@@ -275,12 +278,13 @@ static void alles_aus_task(void *arg)
 
 void schlaf_alles_aus(void)
 {
-    xTaskCreate(alles_aus_task, "allesaus", 4096, NULL, 4, NULL);
+    /* TV-Befehle laufen ueber TLS (wss://) - das braucht viel Stapel */
+    xTaskCreate(alles_aus_task, "allesaus", 12288, NULL, 4, NULL);
 }
 
 const char *schlaf_zustand(void) { return NAMEN[s_pc]; }
 
 void schlaf_start(void)
 {
-    xTaskCreate(schlaf_task, "schlaf", 4096, NULL, 4, NULL);
+    xTaskCreate(schlaf_task, "schlaf", 12288, NULL, 4, NULL);
 }

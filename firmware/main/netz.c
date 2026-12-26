@@ -51,6 +51,11 @@ static void ap_schalten(bool an)
     }
 }
 
+static void zeit_da(struct timeval *tv)
+{
+    log_zeit_ok();
+}
+
 static void wlan_ereignis(void *arg, esp_event_base_t base, int32_t id, void *daten)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
@@ -78,6 +83,7 @@ static void wlan_ereignis(void *arg, esp_event_base_t base, int32_t id, void *da
             esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
             esp_sntp_setservername(0, "fritz.box");
             esp_sntp_setservername(1, "pool.ntp.org");
+            sntp_set_time_sync_notification_cb(zeit_da);
             esp_sntp_init();
         }
     }
