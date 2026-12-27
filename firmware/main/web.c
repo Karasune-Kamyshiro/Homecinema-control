@@ -7,6 +7,7 @@
 #include "esp_http_server.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
+#include "esp_heap_caps.h"
 #include "lwip/sockets.h"
 #include "heimkino.h"
 
@@ -235,6 +236,10 @@ static esp_err_t api_status(httpd_req_t *req)
     cJSON_AddStringToObject(d, "lautstaerke", avr_lautstaerke());
     cJSON_AddBoolToObject(d, "stumm", avr_stumm());
     cJSON_AddStringToObject(o, "pc", schlaf_zustand());
+    cJSON *sp = cJSON_AddObjectToObject(o, "speicher");
+    cJSON_AddNumberToObject(sp, "intern", heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024);
+    cJSON_AddNumberToObject(sp, "tief", heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024);
+    cJSON_AddNumberToObject(sp, "zusatz", heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024);
     cJSON *t = cJSON_AddObjectToObject(o, "tv");
     cJSON_AddStringToObject(t, "status", tv_letzter_status());
     cJSON_AddBoolToObject(t, "gekoppelt", wert("tv_token")[0] != 0);
@@ -303,7 +308,37 @@ static esp_err_t api_tasten(httpd_req_t *req)
 
 static esp_err_t api_log(httpd_req_t *req)
 {
-    return json_senden(req, log_json(query_zahl(req, "seit", 0)));
+    /* Zeile fuer Zeile senden: braucht kaum Speicher, egal wie voll das Log ist */
+    int von, bis;
+    log_bereich(query_zahl(req, "seit", 0), &von, &bis);
+    char roh[140], aus[300];
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    snprintf(aus, sizeof(aus), "{\"nr\":%d,\"von\":%d,\"zeilen\":[", bis, von);
+    esp_err_t r = httpd_resp_sendstr_chunk(req, aus);
+    for (int nr = von; nr < bis && r == ESP_OK; nr++) {
+        if (!log_holen(nr, roh, sizeof(roh))) {
+            roh[0] = 0;                           /* inzwischen ueberschrieben */
+        }
+        size_t k = 0;
+        if (nr > von) {
+            aus[k++] = ',';
+        }
+        aus[k++] = '"';
+        for (const char *p = roh; *p; p++) {
+            if (*p == '"' || *p == '\\') {
+                aus[k++] = '\\';
+            }
+            aus[k++] = (unsigned char)*p < 0x20 ? ' ' : *p;
+        }
+        aus[k++] = '"';
+        aus[k] = 0;
+        r = httpd_resp_sendstr_chunk(req, aus);
+    }
+    if (r == ESP_OK) {
+        r = httpd_resp_sendstr_chunk(req, "]}");
+    }
+    return r == ESP_OK ? httpd_resp_sendstr_chunk(req, NULL) : r;
 }
 
 static esp_err_t api_aktion(httpd_req_t *req)

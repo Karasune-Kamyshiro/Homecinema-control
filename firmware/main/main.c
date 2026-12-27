@@ -20,6 +20,7 @@
 #include "esp_ota_ops.h"
 #include <time.h>
 #include "esp_attr.h"
+#include "esp_heap_caps.h"
 #include "heimkino.h"
 
 double sekunden(void) { return esp_timer_get_time() / 1e6; }
@@ -113,21 +114,28 @@ static const char *neustart_grund(void)
     }
 }
 
-char *log_json(int seit)
+/* Eine Zeile holen; false = schon ueberschrieben oder noch nicht da */
+bool log_holen(int nr, char *out, size_t n)
 {
-    cJSON *o = cJSON_CreateObject();
-    cJSON *liste = cJSON_AddArrayToObject(o, "zeilen");
-    xSemaphoreTake(s_log_lock, portMAX_DELAY);
-    int start = s_log_nr - LOG_ZEILEN > seit ? s_log_nr - LOG_ZEILEN : seit;
-    for (int i = start; i < s_log_nr; i++) {
-        cJSON_AddItemToArray(liste, cJSON_CreateString(s_log[i % LOG_ZEILEN]));
+    bool ok = false;
+    if (xSemaphoreTake(s_log_lock, pdMS_TO_TICKS(500)) == pdTRUE) {
+        if (nr >= 0 && nr < s_log_nr && nr >= s_log_nr - LOG_ZEILEN) {
+            strlcpy(out, s_log[nr % LOG_ZEILEN], n);
+            ok = true;
+        }
+        xSemaphoreGive(s_log_lock);
     }
-    cJSON_AddNumberToObject(o, "nr", s_log_nr);
-    cJSON_AddNumberToObject(o, "von", start);    /* Nummer der ersten gelieferten Zeile */
-    xSemaphoreGive(s_log_lock);
-    char *text = cJSON_PrintUnformatted(o);
-    cJSON_Delete(o);
-    return text;
+    return ok;
+}
+
+void log_bereich(int seit, int *von, int *bis)
+{
+    int nr = s_log_nr;
+    *bis = nr;
+    *von = seit > nr || seit < 0 ? nr : seit;
+    if (*von < nr - LOG_ZEILEN) {
+        *von = nr - LOG_ZEILEN;
+    }
 }
 
 /* --- Konsole (USB) fuer Notfaelle - normal wird alles ueber die Weboberflaeche eingestellt --- */
@@ -212,11 +220,25 @@ void app_main(void)
     konfig_freigeben();
 
     bool begruesst = false;
+    double speicher_um = 0;
+    size_t gewarnt = SIZE_MAX;
     while (1) {
         char *zeile;
         if (xQueueReceive(s_befehle, &zeile, pdMS_TO_TICKS(500)) == pdTRUE) {
             befehl(zeile);
             free(zeile);
+        }
+        if (sekunden() - speicher_um > 60) {      /* Speicher im Blick behalten */
+            bool erst = speicher_um == 0;
+            speicher_um = sekunden();
+            size_t min = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+            if (erst || (min < 20000 && min + 2000 < gewarnt)) {
+                gewarnt = min;
+                LOG("Speicher: intern %u KB frei (Tiefststand %u KB, groesster Block %u KB), Zusatz %u KB frei",
+                    (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(min / 1024),
+                    (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
+                    (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+            }
         }
         if (!begruesst && usb_bereit() && sekunden() > 4) {
             begruesst = true;

@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include "cJSON.h"
 
-#define FIRMWARE_VERSION "3.0"
+#define FIRMWARE_VERSION "3.1"
 
 /* --- Log: geht an die USB-Konsole und in einen Puffer fuer die Weboberflaeche --- */
 double sekunden(void);
@@ -16,7 +16,8 @@ void log_debug(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void log_debug_setzen(bool an);
 bool log_debug_an(void);
 void log_zeit_ok(void);
-char *log_json(int seit);                      /* neue Zeilen als JSON (free()!) */
+bool log_holen(int nr, char *out, size_t n);
+void log_bereich(int seit, int *von, int *bis);
 
 /* --- Konfiguration (JSON im Flash) ---------------------------------------------------- */
 void konfig_laden(void);

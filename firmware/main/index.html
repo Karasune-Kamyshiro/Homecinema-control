@@ -59,7 +59,7 @@ input[type=file]{max-width:100%;min-width:0;width:100%}
 label.feld{display:block;margin:10px 0 3px;color:var(--leise);font-size:13px}
 .felder input{width:100%;max-width:340px}
 .hinweis{color:var(--leise);font-size:13px}
-#log{background:#0d0f12;border:1px solid var(--rand);border-radius:8px;padding:10px;height:60vh;overflow:auto;font:12.5px/1.5 ui-monospace,monospace;white-space:pre-wrap}
+#logtext{background:#0d0f12;border:1px solid var(--rand);border-radius:8px;padding:10px;height:60vh;overflow:auto;font:12.5px/1.5 ui-monospace,monospace;white-space:pre-wrap}
 #meldung{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#2a2f38;border:1px solid var(--rand);padding:9px 16px;border-radius:8px;display:none}
 .leiste{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
 .lernen{color:var(--warn)}
@@ -216,7 +216,7 @@ label.feld{display:block;margin:10px 0 3px;color:var(--leise);font-size:13px}
       <label class="hinweis"><input type="checkbox" id="funklog" onchange="ble('funklog&an='+(this.checked?1:0))"> Bluetooth-Suche mitloggen</label>
       <button class="k" onclick="logLaden()">Herunterladen</button></div></div>
     <div class="hinweis" style="margin-bottom:8px">Das Log übersteht einen Neustart des ESP, nur Strom weg löscht es. Uhrzeit kommt aus dem Netz.</div>
-  <div id="log"></div>
+  <div id="logtext"></div>
 </section>
 
 <section id="system">
@@ -261,7 +261,7 @@ const ble=w=>post('/api/ble?was='+w).then(m);
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('nav button,section').forEach(x=>x.classList.remove('an'));
   b.classList.add('an');$(b.dataset.s).classList.add('an');
-  if(b.dataset.s=='log'){log().then(()=>$('log').scrollTop=1e9)}
+  if(b.dataset.s=='log'){log().then(()=>$('logtext').scrollTop=1e9)}
   if(b.dataset.s=='tasten')tastenNr=-1;   /* alte Tastendruecke nicht als neu werten */
 });
 
@@ -276,7 +276,8 @@ async function status(){
     $('s_denon').innerHTML=d.verbunden?punkt(d.power=='ON'?'gut':'warn',(d.power=='ON'?'an':'Standby')+' · '+(d.eingang||'?'))+`<div class="hinweis">Lautstärke ${d.lautstaerke||'?'}${d.stumm?' · stumm':''}</div>`:punkt('schlecht','nicht verbunden');
     $('s_tv').innerHTML=punkt(s.tv.status=='on'?'gut':'',s.tv.status=='?'?'unbekannt':s.tv.status)+'<div class="hinweis">'+(s.tv.gekoppelt?'gekoppelt':'nicht gekoppelt')+'</div>';
     $('s_wlan').innerHTML=punkt(s.wlan.zustand.startsWith('verbunden')?'gut':'warn',s.wlan.zustand)+(s.wlan.ap?'<div class="hinweis">Einrichtungs-Netz „Heimkino-ESP“ aktiv</div>':'');
-    $('s_fw').textContent='Version '+s.version+', läuft seit '+dauer(s.laufzeit);
+    $('s_fw').textContent='Version '+s.version+', läuft seit '+dauer(s.laufzeit)+
+      (s.speicher?' · Speicher '+s.speicher.intern+' KB frei (Tiefststand '+s.speicher.tief+' KB), Zusatz '+s.speicher.zusatz+' KB':'');
   }catch(e){}
 }
 function debugSetzen(an){K.debug=an;post('/api/konfig',K).then(r=>m(an?'Ausführliches Log an':'Ausführliches Log aus'))}
@@ -292,8 +293,9 @@ async function log(){
   if(logLaeuft)return;logLaeuft=true;   /* nie zwei Abfragen gleichzeitig, sonst doppelte Zeilen */
   try{
     const r=await (await fetch('/api/log?seit='+logNr)).json();
+    if(r.nr<logNr){logNr=0;$('logtext').textContent='';logLaeuft=false;return log()}   /* Log im ESP ist neu */
     const neu=r.zeilen.slice(Math.max(0,logNr-(r.von??logNr)));
-    if(neu.length){const e=$('log'),unten=e.scrollTop+e.clientHeight>=e.scrollHeight-20;
+    if(neu.length){const e=$('logtext'),unten=e.scrollTop+e.clientHeight>=e.scrollHeight-20;
       e.textContent+=neu.join('\n')+'\n';if(unten)e.scrollTop=1e9}
     logNr=Math.max(logNr,r.nr);
   }catch(e){}

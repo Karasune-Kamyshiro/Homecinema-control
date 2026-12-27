@@ -148,6 +148,11 @@ static const char *tv_status_lesen(void)
     snprintf(url, sizeof(url), "http://%s:8001/api/v2/", konfig_text("tv.ip", ""));
     esp_http_client_config_t cfg = {.url = url, .timeout_ms = 3000};
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (!c) {
+        LOG("TV: Statusabfrage nicht moeglich (kein Speicher?)");
+        strcpy(s_tv_status, "?");
+        return s_tv_status;
+    }
     char neu[16] = "off";                         /* erst am Ende setzen: kein kurzes "off" */
     if (esp_http_client_open(c, 0) == ESP_OK) {
         esp_http_client_fetch_headers(c);
@@ -156,12 +161,16 @@ static const char *tv_status_lesen(void)
             antwort[n] = 0;
             cJSON *j = cJSON_Parse(antwort);
             cJSON *ps = cJSON_GetObjectItem(cJSON_GetObjectItem(j, "device"), "PowerState");
-            strlcpy(neu, cJSON_IsString(ps) ? ps->valuestring : "on", sizeof(neu));
+            /* unlesbare Antwort (z.B. kein Speicher) heisst NICHT "an" */
+            strlcpy(neu, cJSON_IsString(ps) ? ps->valuestring : j ? "on" : "?", sizeof(neu));
+            if (!j) {
+                DBG("TV: Status-Antwort nicht lesbar (%d Bytes)", n);
+            }
             cJSON_Delete(j);
         }
     }
     esp_http_client_cleanup(c);
-    if (strcmp(neu, s_tv_status) != 0 && s_tv_status[0] != '?') {
+    if (strcmp(neu, s_tv_status) != 0 && s_tv_status[0] != '?' && neu[0] != '?') {
         LOG("TV: %s", !strcmp(neu, "on") ? "an" : !strcmp(neu, "standby") ? "Standby" : "aus");
     }
     strlcpy(s_tv_status, neu, sizeof(s_tv_status));
@@ -444,7 +453,8 @@ static bool tv_warten_auf(const char *soll, int sekunden_max, bool nicht)
 static bool tv_aus_bestaetigt(bool denon_vorher, int sekunden_max)
 {
     for (int i = 0; i < sekunden_max; i++) {
-        if (strcmp(tv_status_lesen(), "on") != 0) {
+        const char *st = tv_status_lesen();
+        if (strcmp(st, "on") != 0 && st[0] != '?') {
             LOG("TV: ist aus");
             return true;
         }
@@ -465,12 +475,24 @@ bool tv_ausschalten(bool denon_auch)
         sekunden() - s_power_gesendet);
     bool ok = true;
     bool denon_vorher = !strcmp(avr_power(), "ON");
+    char st[16];
+    for (int i = 0; i < 3; i++) {
+        strlcpy(st, tv_status_lesen(), sizeof(st));
+        if (st[0] != '?') {
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    if (st[0] == '?' && denon_vorher) {
+        LOG("TV: Status unklar, Denon ist an - nehme an, der TV ist an");
+        strcpy(st, "on");
+    }
     if (sekunden() - s_power_gesendet < 20) {
         /* gerade erst ausgeschaltet, Statusseite meldet evtl. noch "on" - KEY_POWER ist ein
          * Umschalter, ein zweites wuerde ihn wieder EINschalten */
         LOG("TV: wurde gerade erst ausgeschaltet - sende nichts");
-    } else if (strcmp(tv_status_lesen(), "on") != 0) {
-        LOG("TV: ist schon aus (%s)", tv_letzter_status());
+    } else if (strcmp(st, "on") != 0) {
+        LOG("TV: ist schon aus (%s)", st);
     } else {
         LOG("TV: schalte aus");
         ok = tv_power();
@@ -591,7 +613,11 @@ bool netz_ping(const char *ip, int versuche)
 
 void tv_befehl(const char *was)
 {
-    xTaskCreate(tv_task, "tv", 8192, strdup(was), 4, NULL);
+    char *kopie = strdup(was);
+    if (!kopie || xTaskCreate(tv_task, "tv", 8192, kopie, 4, NULL) != pdPASS) {
+        free(kopie);
+        LOG("TV: Befehl '%s' nicht ausgefuehrt - kein Speicher frei", was);
+    }
 }
 
 /* --- Denon: dauerhafte Telnet-Verbindung, Zustand mitlesen ------------------------------------ */
