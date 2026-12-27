@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include "cJSON.h"
 
-#define FIRMWARE_VERSION "3.1"
+#define FIRMWARE_VERSION "3.2"
 
 /* --- Log: geht an die USB-Konsole und in einen Puffer fuer die Weboberflaeche --- */
 double sekunden(void);

@@ -144,7 +144,9 @@ static char s_tv_status[16] = "?";
 
 static const char *tv_status_lesen(void)
 {
-    char url[64], antwort[1024] = "";
+    /* Die Antwort des Samsung ist laenger als 1 KB (Laenge je nach Modell/Zustand) */
+    const size_t MAX_ANTWORT = 16384;
+    char url[64];
     snprintf(url, sizeof(url), "http://%s:8001/api/v2/", konfig_text("tv.ip", ""));
     esp_http_client_config_t cfg = {.url = url, .timeout_ms = 3000};
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
@@ -154,9 +156,12 @@ static const char *tv_status_lesen(void)
         return s_tv_status;
     }
     char neu[16] = "off";                         /* erst am Ende setzen: kein kurzes "off" */
-    if (esp_http_client_open(c, 0) == ESP_OK) {
+    char *antwort = malloc(MAX_ANTWORT);
+    if (!antwort) {
+        strcpy(neu, "?");
+    } else if (esp_http_client_open(c, 0) == ESP_OK) {
         esp_http_client_fetch_headers(c);
-        int n = esp_http_client_read_response(c, antwort, sizeof(antwort) - 1);
+        int n = esp_http_client_read_response(c, antwort, MAX_ANTWORT - 1);
         if (n > 0) {
             antwort[n] = 0;
             cJSON *j = cJSON_Parse(antwort);
@@ -170,6 +175,7 @@ static const char *tv_status_lesen(void)
         }
     }
     esp_http_client_cleanup(c);
+    free(antwort);
     if (strcmp(neu, s_tv_status) != 0 && s_tv_status[0] != '?' && neu[0] != '?') {
         LOG("TV: %s", !strcmp(neu, "on") ? "an" : !strcmp(neu, "standby") ? "Standby" : "aus");
     }
@@ -315,7 +321,7 @@ static esp_tls_t *tv_verbinden(int timeout_ms)
         esp_tls_conn_destroy(tls);
         return NULL;
     }
-    char msg[1024];
+    static char msg[4096];                        /* listet alle Clients auf; nur unter s_tv_lock */
     if (ws_lesen(tls, msg, sizeof(msg)) < 0) {
         LOG("TV: keine Antwort (am TV 'Zulassen' gedrueckt?)");
         esp_tls_conn_destroy(tls);
@@ -459,7 +465,7 @@ static bool tv_aus_bestaetigt(bool denon_vorher, int sekunden_max)
             return true;
         }
         if (denon_vorher && strcmp(avr_power(), "ON") != 0) {
-            LOG("TV: Denon ging per CEC in den Standby - TV ist aus (Statusseite meldet noch 'on')");
+            LOG("TV: Denon ging per CEC in den Standby - TV ist aus (Statusseite meldet noch '%s')", st);
             return true;
         }
         vTaskDelay(pdMS_TO_TICKS(1000));
