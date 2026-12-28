@@ -361,8 +361,16 @@ static bool tv_power_t(int timeout_ms)
 
 static bool tv_power(void) { return tv_power_t(10000); }
 
+static double s_wol_erst, s_wol_zuletzt;          /* Beginn / letztes Paket der laufenden Weck-Reihe */
+static volatile double s_vorab;                   /* wann wir den TV vorab geweckt haben, 0 = nein */
+
 static void tv_wol(void)
 {
+    double jetzt = sekunden();
+    if (!s_wol_erst || jetzt - s_wol_zuletzt > 20) {
+        s_wol_erst = jetzt;
+    }
+    s_wol_zuletzt = jetzt;
     unsigned int m[6];
     if (sscanf(konfig_text("tv.mac", ""), "%x:%x:%x:%x:%x:%x", &m[0], &m[1], &m[2], &m[3], &m[4], &m[5]) != 6) {
         LOG("TV: MAC-Adresse ungueltig");
@@ -402,10 +410,6 @@ static void tv_wol(void)
     close(s);
     DBG("TV: Wake-on-LAN an " IPSTR " und 255.255.255.255 (%d Pakete gesendet)",
         IP2STR((esp_ip4_addr_t *)&netz_bc), ok);
-    /* Rueckfall: auch der PC schickt eins (frueher ging es von dort zuverlaessig) */
-    if (usb_pc_hoert()) {
-        usb_an_pc("@WOL");
-    }
 }
 
 static SemaphoreHandle_t s_tv_lock;
@@ -523,15 +527,45 @@ bool tv_ausschalten(bool denon_auch)
     return ok;
 }
 
+/* Der PC wird gerade geweckt: TV schon mal anstossen, damit er im Netz ist, wenn der PC
+ * wach ist. Nur Wake-on-LAN - das kann ihn nie ausschalten. */
+static void vorab_task(void *arg)
+{
+    LOG("TV: PC wird geweckt - schicke schon mal Wake-on-LAN");
+    for (int i = 0; i < 3 && strcmp(s_tv_status, "on") != 0; i++) {
+        tv_wol();
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    vTaskDelete(NULL);
+}
+
+void tv_vorab_wecken(void)
+{
+    bool an = !strcmp(s_tv_status, "on") && sekunden() - s_power_gesendet > 20;
+    if (!s_wlan_da || an) {
+        return;                                   /* laeuft schon (z.B. Switch) */
+    }
+    s_vorab = sekunden();
+    if (xTaskCreate(vorab_task, "tvvorab", 4096, NULL, 4, NULL) != pdPASS) {
+        LOG("TV: Vorab-Wecken nicht moeglich (kein Speicher)");
+    }
+}
+
+void tv_vorab_vergessen(void) { s_vorab = 0; }
+
 /* Zuerst immer Wake-on-LAN: schaltet nur EIN, nie aus, und weckt den Samsung auch kurz
  * nach dem Ausschalten, wenn er auf KEY_POWER noch nicht reagiert. KEY_POWER (Umschalter)
- * nur als Rueckfall bei jedem dritten Versuch und nur, wenn er wirklich im Standby ist.
+ * erst, wenn er 3 s nach dem ersten Wake-on-LAN immer noch im Standby ist, und nie zweimal
+ * hintereinander.
  * abbruch(): true = aufhoeren (z.B. "Alles aus" gedrueckt). Rueckgabe: 1 = eingeschaltet,
  * 2 = war schon an, 0 = nicht geklappt */
 int tv_einschalten(bool (*abbruch)(void))
 {
     xSemaphoreTake(s_tv_lock, portMAX_DELAY);
     int ergebnis = 0;
+    bool power_zuletzt = false;
+    bool vorab = s_vorab > 0 && sekunden() - s_vorab < 60;
+    s_vorab = 0;
     for (int versuch = 1; versuch <= 10; versuch++) {
         if (abbruch && abbruch()) {
             LOG("TV: Einschalten abgebrochen");
@@ -545,13 +579,16 @@ int tv_einschalten(bool (*abbruch)(void))
                 continue;
             }
             LOG("TV: ist an");
-            ergebnis = versuch == 1 ? 2 : 1;
+            ergebnis = versuch == 1 && !vorab ? 2 : 1;   /* vorab geweckt = wir waren das */
             break;
         }
-        if (!strcmp(st, "standby") && versuch % 3 == 0) {
+        bool wol_lief = s_wol_erst && sekunden() - s_wol_zuletzt < 20 && sekunden() - s_wol_erst >= 3;
+        if (!strcmp(st, "standby") && wol_lief && !power_zuletzt) {
             LOG("TV: Standby - sende KEY_POWER (Versuch %d)", versuch);
             tv_power_t(4000);
+            power_zuletzt = true;
         } else {
+            power_zuletzt = false;
             LOG("TV: %s - sende Wake-on-LAN (Versuch %d)", !strcmp(st, "standby") ? "Standby" : "nicht erreichbar", versuch);
             tv_wol();
         }
@@ -564,6 +601,7 @@ int tv_einschalten(bool (*abbruch)(void))
     if (!ergebnis) {
         LOG("TV: nicht angegangen (Status %s)", tv_letzter_status());
     }
+    s_wol_erst = 0;
     xSemaphoreGive(s_tv_lock);
     return ergebnis;
 }

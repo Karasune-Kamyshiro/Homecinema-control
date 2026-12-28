@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include "cJSON.h"
 
-#define FIRMWARE_VERSION "3.2"
+#define FIRMWARE_VERSION "3.3"
 
 /* --- Log: geht an die USB-Konsole und in einen Puffer fuer die Weboberflaeche --- */
 double sekunden(void);
@@ -89,6 +89,9 @@ bool netz_ping(const char *ip, int versuche);  /* blockiert ~1 s je Versuch */
 /* --- PC schlaeft / wacht: TV und Denon mitschalten (schlaf.c) ---------------------------- */
 void schlaf_start(void);
 const char *schlaf_zustand(void);              /* "wach", "schlaeft", ... fuer die Oberflaeche */
+void schlaf_pc_geweckt(void);                  /* Taste weckt den PC: TV schon anstossen */
+void tv_vorab_wecken(void);
+void tv_vorab_vergessen(void);
 void schlaf_alles_aus(void);                   /* langer Druck auf Power: "Alles aus + PC schlafen" */
 
 /* --- Weboberflaeche ----------------------------------------------------------------------------- */

@@ -53,6 +53,7 @@ static bool alt(double t, double sekunden_max) { return t == 0 || sekunden() - t
 
 static void einschlafen(void)
 {
+    tv_vorab_vergessen();
     if (!aktiv()) {
         LOG("Schlafen: Ein-/Ausschalten ist in den Einstellungen aus - TV bleibt");
         return;
@@ -280,6 +281,14 @@ void schlaf_alles_aus(void)
 {
     /* TV-Befehle laufen ueber TLS (wss://) - das braucht viel Stapel */
     xTaskCreate(alles_aus_task, "allesaus", 12288, NULL, 4, NULL);
+}
+
+/* Eine Taste weckt gerade den PC */
+void schlaf_pc_geweckt(void)
+{
+    if (aktiv()) {
+        tv_vorab_wecken();
+    }
 }
 
 const char *schlaf_zustand(void) { return NAMEN[s_pc]; }

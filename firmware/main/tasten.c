@@ -286,6 +286,9 @@ static void gedrueckt(const ereignis_t *e, const char *code)
             bool ok = usb_wecken();
             LOG("%s: wecke den PC%s", name, ok ? "" : " - FEHLGESCHLAGEN");
             s_geweckt_um = sekunden();
+            if (ok) {
+                schlaf_pc_geweckt();              /* TV gleich mit wecken */
+            }
             /* Steam-Aktion nach dem Aufwachen nachholen (App-Tasten); nicht bei Tasten mit
              * langem Druck wie Power - die sollen nur wecken */
             if (!strcmp(art, "pc") && !g->lang) {
